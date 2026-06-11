@@ -43,8 +43,6 @@ const TransactionsContext = createContext({
     savingsRate: 0,
     consistencyScore: 0,
     overspendCount: 0,
-    healthScore: 0,
-    hasHealthScoreData: false,
   },
   aiContext: { spendingPatterns: {}, monthlyAverages: {}, goalStatus: {} },
   topCategories: [],

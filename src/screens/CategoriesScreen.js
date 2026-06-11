@@ -20,7 +20,7 @@ function getStatusColor(status) {
 
 export default function CategoriesScreen({ navigation }) {
   const { t } = useLanguage();
-  const { categoryStatus, overspendAlerts, monthlySummary, savingsOpportunity, savingsPrediction } = useTransactions();
+  const { categoryStatus, overspendAlerts, monthlySummary } = useTransactions();
   const benefits = [
     t('categories.benefitTrack'),
     t('categories.benefitAvoid'),
@@ -31,10 +31,6 @@ export default function CategoriesScreen({ navigation }) {
   const hasBudgets = activeRows.length > 0;
   const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
   const hasIncomeTransactions = currentMonth.income > 0;
-  const previewSavings =
-    savingsOpportunity[0]?.amount > 0
-      ? savingsOpportunity[0].amount
-      : Math.max(0, savingsPrediction?.projectedSavings || currentMonth.net || 0);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -99,14 +95,6 @@ export default function CategoriesScreen({ navigation }) {
                     <Text style={styles.statLabel}>{t('categories.monthlyIncome')}</Text>
                   </View>
                   <Text style={styles.statValue}>{formatCurrency(currentMonth.income)}</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.statRow}>
-                  <View style={styles.statLabelWrap}>
-                    <Ionicons name="sparkles-outline" size={16} color={colors.icon} />
-                    <Text style={styles.statLabel}>{t('categories.savingsPotential')}</Text>
-                  </View>
-                  <Text style={styles.statValue}>{formatCurrency(previewSavings)}</Text>
                 </View>
               </View>
             ) : null}
@@ -337,10 +325,6 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 15,
     fontFamily: 'Inter_700Bold',
-  },
-  statDivider: {
-    height: 1,
-    backgroundColor: colors.border,
   },
   primaryButton: {
     alignSelf: 'stretch',

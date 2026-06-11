@@ -13,14 +13,12 @@ import {
   getAnomalyText,
   getBudgetRecommendationText,
   getCategoryLabel,
-  getFeasibilityLabel,
   getRecurringTransactionText,
   getSavingsOpportunityText,
 } from '../utils/localization';
 import {
   getAffordabilityLabel,
   getGoalAdviceText,
-  getHealthLabel,
   getKeyInsight,
 } from '../utils/reportHelpers';
 
@@ -58,19 +56,6 @@ function filterByPeriod(items, period) {
     const d = new Date(item.date);
     return d >= start && d <= now;
   });
-}
-
-function formatMonthLabel(monthKey) {
-  if (!monthKey) return '';
-  const [year, month] = String(monthKey).split('-').map(Number);
-  if (!year || !month) return monthKey;
-  return new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'short' });
-}
-
-function getPeriodComparisonLabel(period) {
-  if (period === 'weekly') return 'day';
-  if (period === 'yearly') return 'month';
-  return 'week';
 }
 
 function toLocalDateKey(date) {
@@ -328,78 +313,6 @@ function TrendBars({ data, t }) {
   );
 }
 
-function Sparkline({ data }) {
-  const [chartWidth, setChartWidth] = useState(0);
-  const values = data.map((item) => item.value);
-  const min = Math.min(...values, 0);
-  const max = Math.max(...values, 1);
-  const range = Math.max(1, max - min);
-  const chartHeight = 74;
-  const step = data.length > 1 ? chartWidth / (data.length - 1) : 0;
-  const points = data.map((item, index) => {
-    const normalized = (item.value - min) / range;
-    return {
-      x: step * index,
-      y: chartHeight - normalized * (chartHeight - 14) - 7,
-      positive: item.value >= 0,
-      key: item.label,
-    };
-  });
-
-  return (
-    <View style={styles.sparklineWrap} onLayout={(event) => setChartWidth(event.nativeEvent.layout.width)}>
-      <View style={styles.sparklineGrid} />
-      {points.map((point, index) => {
-        const nextPoint = points[index + 1];
-        if (!nextPoint) return null;
-
-        const dx = nextPoint.x - point.x;
-        const dy = nextPoint.y - point.y;
-        const length = Math.sqrt(dx * dx + dy * dy);
-        const angle = `${Math.atan2(dy, dx)}rad`;
-
-        return (
-          <View
-            key={`segment-${point.key}`}
-            style={[
-              styles.sparklineSegment,
-              {
-                width: length,
-                left: (point.x + nextPoint.x) / 2 - length / 2,
-                top: (point.y + nextPoint.y) / 2,
-                transform: [{ rotate: angle }],
-                backgroundColor: nextPoint.positive ? colors.primary : colors.danger,
-              },
-            ]}
-          />
-        );
-      })}
-
-      {points.map((point) => (
-        <View
-          key={`point-${point.key}`}
-          style={[
-            styles.sparklinePoint,
-            {
-              left: point.x - 4,
-              top: point.y - 4,
-              backgroundColor: point.positive ? colors.primary : colors.danger,
-            },
-          ]}
-        />
-      ))}
-
-      <View style={styles.sparklineLabels}>
-        {data.map((item) => (
-          <Text key={`label-${item.key || item.label}`} style={styles.sparklineLabelText}>
-            {item.displayLabel || formatMonthLabel(item.label)}
-          </Text>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 export default function ReportsScreen({ navigation }) {
   const { t, language } = useLanguage();
   const chatScrollRef = useRef(null);
@@ -416,7 +329,6 @@ export default function ReportsScreen({ navigation }) {
     recurringTransactions,
     anomalies,
     goals,
-    userFinanceProfile,
   } = useTransactions();
 
   const advisorPresets = [
@@ -457,34 +369,12 @@ export default function ReportsScreen({ navigation }) {
     [rangeItems, period]
   );
 
-  const savingsSeries = useMemo(
-    () =>
-      trendChartData.map((row) => ({
-        key: row.key,
-        label: row.label,
-        displayLabel: row.label,
-        value: row.net,
-      })),
-    [trendChartData]
-  );
-
   const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
   const previousMonth = monthlySummary[1] || { income: 0, expense: 0, net: 0 };
   const totalSpend = Math.max(1, currentMonth.expense || periodSummary.expense || 0);
-  const forecastDelta = savingsPrediction.projectedSavings - savingsPrediction.currentSavings;
-  const latestSavingsValue = savingsSeries[savingsSeries.length - 1]?.value || 0;
-  const previousSavingsValue = savingsSeries[savingsSeries.length - 2]?.value || 0;
-  const savingsDeltaPercent = Math.round(getDeltaPercent(latestSavingsValue, previousSavingsValue));
+  const savingsDeltaPercent = Math.round(getDeltaPercent(currentMonth.net, previousMonth.net));
   const incomeDeltaPercent = Math.round(getDeltaPercent(currentMonth.income, previousMonth.income));
   const expenseDeltaPercent = Math.round(getDeltaPercent(currentMonth.expense, previousMonth.expense));
-  const hasHealthScoreData = Boolean(userFinanceProfile?.hasHealthScoreData);
-  const spendingScore = userFinanceProfile?.healthScore || 0;
-  const spendingLabel = hasHealthScoreData ? getHealthLabel(spendingScore, t) : t('common.noDataYet');
-  const savingsProjectionProgress =
-    savingsPrediction.projectedSavings > 0
-      ? Math.max(0, Math.min(1, savingsPrediction.currentSavings / savingsPrediction.projectedSavings))
-      : 0;
-  const overspendingLikely = savingsPrediction.projectedSavings < 0 || overspendAlerts.length > 0;
 
   const keyInsight = useMemo(
     () => getKeyInsight({ topCategories, currentMonth, previousMonth, t }),
@@ -652,60 +542,6 @@ export default function ReportsScreen({ navigation }) {
           )}
         </SectionCard>
 
-        <SectionCard
-          title={t('reports.savingsTrendTitle')}
-          subtitle={
-            savingsSeries.length > 1
-              ? savingsDeltaPercent >= 0
-                ? t('reports.savingsUpSubtitle', {
-                    percent: Math.abs(savingsDeltaPercent),
-                    period: t(`labels.comparisonPeriods.${getPeriodComparisonLabel(period)}`),
-                  })
-                : t('reports.savingsDownSubtitle', {
-                    percent: Math.abs(savingsDeltaPercent),
-                    period: t(`labels.comparisonPeriods.${getPeriodComparisonLabel(period)}`),
-                  })
-              : t('reports.savingsNetSubtitle', { period: t(`labels.periods.${period}`) })
-          }
-        >
-          {savingsSeries.length === 0 ? (
-            <Text style={styles.empty}>{t('reports.notEnoughData')}</Text>
-          ) : (
-            <>
-              <Sparkline data={savingsSeries} />
-              <View style={styles.savingsSummaryRow}>
-                <Text style={styles.metricHeadline}>{formatCurrency(latestSavingsValue)}</Text>
-                <Text style={[styles.deltaText, { color: getComparisonTone(savingsDeltaPercent) }]}>
-                  {savingsDeltaPercent >= 0 ? t('reports.uptrend') : t('reports.downtrend')}
-                </Text>
-              </View>
-            </>
-          )}
-        </SectionCard>
-
-        <SectionCard title={t('reports.forecastingTitle')} subtitle={t('reports.forecastingSubtitle')}>
-          <View style={styles.forecastRow}>
-            <View style={styles.forecastMetric}>
-              <Text style={styles.forecastLabel}>{t('common.current')}</Text>
-              <Text style={styles.forecastValue}>{formatCurrency(savingsPrediction.currentSavings)}</Text>
-            </View>
-            <View style={styles.forecastMetric}>
-              <Text style={styles.forecastLabel}>{t('common.projected')}</Text>
-              <Text style={styles.forecastValue}>{formatCurrency(savingsPrediction.projectedSavings)}</Text>
-            </View>
-          </View>
-          <ProgressBar
-            progress={savingsProjectionProgress}
-            color={overspendingLikely ? colors.warning : colors.primary}
-            height={10}
-          />
-          <Text style={[styles.forecastHint, overspendingLikely && styles.warningText]}>
-            {overspendingLikely
-              ? t('reports.overrunTarget')
-              : t('reports.pacingTarget', { amount: formatCurrency(forecastDelta) })}
-          </Text>
-        </SectionCard>
-
         <SectionCard title={t('reports.smartBudgetActionsTitle')} subtitle={t('reports.smartBudgetActionsSubtitle')}>
           {budgetRecommendations.slice(0, 3).map((item) => (
             <View key={item.id} style={styles.adviceRow}>
@@ -739,48 +575,31 @@ export default function ReportsScreen({ navigation }) {
           ))}
         </SectionCard>
 
-        <View style={styles.comparisonRow}>
-          <View style={styles.comparisonCardWrap}>
-            <SectionCard title={t('reports.healthScoreTitle')} subtitle={spendingLabel}>
-              <View style={styles.scoreWrap}>
-                <Text style={[styles.scoreValue, !hasHealthScoreData && styles.scoreValueEmpty]}>
-                  {hasHealthScoreData ? spendingScore : t('common.noDataYet')}
-                </Text>
-                <Text style={styles.scoreLabel}>
-                  {hasHealthScoreData ? spendingLabel : t('reports.addMoreForHealth')}
-                </Text>
-              </View>
-            </SectionCard>
+        <SectionCard title={t('reports.monthComparisonTitle')} subtitle={t('reports.monthComparisonSubtitle')}>
+          <View style={styles.compareMetric}>
+            <Text style={styles.compareLabel}>{t('common.income')}</Text>
+            <Text style={[styles.compareValue, { color: getComparisonTone(incomeDeltaPercent) }]}>
+              {incomeDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(incomeDeltaPercent)}%
+            </Text>
           </View>
-
-          <View style={styles.comparisonCardWrap}>
-            <SectionCard title={t('reports.monthComparisonTitle')} subtitle={t('reports.monthComparisonSubtitle')}>
-              <View style={styles.compareMetric}>
-                <Text style={styles.compareLabel}>{t('common.income')}</Text>
-                <Text style={[styles.compareValue, { color: getComparisonTone(incomeDeltaPercent) }]}>
-                  {incomeDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(incomeDeltaPercent)}%
-                </Text>
-              </View>
-              <View style={styles.compareMetric}>
-                <Text style={styles.compareLabel}>{t('common.expense')}</Text>
-                <Text
-                  style={[
-                    styles.compareValue,
-                    { color: expenseDeltaPercent <= 0 ? colors.success : colors.warning },
-                  ]}
-                >
-                  {expenseDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(expenseDeltaPercent)}%
-                </Text>
-              </View>
-              <View style={styles.compareMetric}>
-                <Text style={styles.compareLabel}>{t('reports.savings')}</Text>
-                <Text style={[styles.compareValue, { color: getComparisonTone(savingsDeltaPercent) }]}>
-                  {savingsDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(savingsDeltaPercent)}%
-                </Text>
-              </View>
-            </SectionCard>
+          <View style={styles.compareMetric}>
+            <Text style={styles.compareLabel}>{t('common.expense')}</Text>
+            <Text
+              style={[
+                styles.compareValue,
+                { color: expenseDeltaPercent <= 0 ? colors.success : colors.warning },
+              ]}
+            >
+              {expenseDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(expenseDeltaPercent)}%
+            </Text>
           </View>
-        </View>
+          <View style={styles.compareMetric}>
+            <Text style={styles.compareLabel}>{t('reports.savings')}</Text>
+            <Text style={[styles.compareValue, { color: getComparisonTone(savingsDeltaPercent) }]}>
+              {savingsDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(savingsDeltaPercent)}%
+            </Text>
+          </View>
+        </SectionCard>
 
         <SectionCard title={t('reports.aiAdvisorTitle')} subtitle={t('reports.aiAdvisorSubtitle')}>
           <View style={styles.quickPromptRow}>
@@ -1091,10 +910,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.md,
   },
-  legendRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1151,115 +966,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
-  },
-  sparklineWrap: {
-    height: 96,
-    position: 'relative',
-    marginBottom: spacing.xs,
-  },
-  sparklineGrid: {
-    position: 'absolute',
-    top: 36,
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: colors.border,
-    opacity: 0.6,
-  },
-  sparklineSegment: {
-    position: 'absolute',
-    height: 3,
-    borderRadius: 999,
-  },
-  sparklinePoint: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: colors.card,
-  },
-  sparklineLabels: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  sparklineLabelText: {
-    color: colors.textMuted,
-    fontSize: 10,
-    fontFamily: 'Inter_500Medium',
-  },
-  savingsSummaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  metricHeadline: {
-    color: colors.textPrimary,
-    fontSize: 24,
-    fontFamily: 'Inter_700Bold',
-  },
-  deltaText: {
-    fontSize: 13,
-    fontFamily: 'Inter_700Bold',
-  },
-  forecastRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  forecastMetric: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.sm,
-    gap: spacing.xs,
-  },
-  forecastLabel: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-  },
-  forecastValue: {
-    color: colors.textPrimary,
-    fontSize: 15,
-    fontFamily: 'Inter_700Bold',
-  },
-  forecastHint: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-  },
-  warningText: {
-    color: colors.warning,
-  },
-  comparisonRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  comparisonCardWrap: {
-    flex: 1,
-  },
-  scoreWrap: {
-    alignItems: 'flex-start',
-    gap: spacing.xs,
-  },
-  scoreValue: {
-    color: colors.textPrimary,
-    fontSize: 30,
-    fontFamily: 'Inter_700Bold',
-  },
-  scoreValueEmpty: {
-    fontSize: 18,
-  },
-  scoreLabel: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontFamily: 'Inter_600SemiBold',
   },
   compareMetric: {
     gap: spacing.xs,

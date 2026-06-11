@@ -68,7 +68,6 @@ export default function DashboardScreen() {
   const greeting =
     hour < 12 ? t('dashboard.goodMorning') : hour < 18 ? t('dashboard.goodAfternoon') : t('dashboard.goodEvening');
   const savingsRatePercent = Math.max(0, Math.round((userFinanceProfile.savingsRate || 0) * 100));
-  const hasHealthScoreData = Boolean(userFinanceProfile.hasHealthScoreData);
 
   const smartInsight = useMemo(() => {
     if (anomalies.length) {
@@ -150,15 +149,6 @@ export default function DashboardScreen() {
               <Ionicons name="trending-up-outline" size={14} color={COLORS.primary} />
               <Text style={[styles.savingsRateText, savingsRatePercent > 0 ? styles.positiveValue : styles.neutralValue]}>
                 {savingsRatePercent}%
-              </Text>
-            </View>
-          </View>
-          <View style={styles.savingsRow}>
-            <Text style={styles.savingsLabel}>{t('reports.healthScoreTitle')}</Text>
-            <View style={styles.savingsRight}>
-              <Ionicons name="pulse-outline" size={14} color={COLORS.primary} />
-              <Text style={[styles.savingsRateText, hasHealthScoreData ? styles.positiveValue : styles.neutralValue]}>
-                {hasHealthScoreData ? `${userFinanceProfile.healthScore}/100` : t('common.noDataYet')}
               </Text>
             </View>
           </View>

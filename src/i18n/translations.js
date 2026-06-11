@@ -74,7 +74,6 @@ export const translations = {
     },
     profile: {
       title: 'Profile',
-      healthScore: 'Health Score: {{score}}/100',
       savingsRate: 'Savings Rate',
       consistencyScore: 'Consistency Score: {{score}}/100',
       overspendCount: 'Overspend Count: {{count}}',
@@ -239,7 +238,6 @@ export const translations = {
     },
     profile: {
       title: 'प्रोफ़ाइल',
-      healthScore: 'हेल्थ स्कोर: {{score}}/100',
       savingsRate: 'बचत दर',
       consistencyScore: 'नियमितता स्कोर: {{score}}/100',
       overspendCount: 'अधिक खर्च संख्या: {{count}}',

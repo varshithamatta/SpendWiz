@@ -66,8 +66,6 @@ export function normalizeUserFinanceProfile(raw = {}) {
     savingsRate: Number(raw.savingsRate || 0),
     consistencyScore: Number(raw.consistencyScore || 0),
     overspendCount: Number(raw.overspendCount || 0),
-    healthScore: Number(raw.healthScore || 0),
-    hasHealthScoreData: Boolean(raw.hasHealthScoreData),
   };
 }
 
