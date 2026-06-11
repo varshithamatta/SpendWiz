@@ -12,7 +12,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { CATEGORIES } from '../constants/categories';
-import { ensureBudgetCategory } from '../services/budgets';
 import { createTransaction, editTransaction } from '../services/transactions';
 import { useAuth } from '../context/AuthContext';
 import { useTransactions } from './TransactionsProvider';
@@ -118,7 +117,7 @@ export default function TransactionFormScreen({ navigation, route }) {
   }, [type, expenseBudgetCategories, customCategories]);
 
   const selectedBudgetStatus = useMemo(
-    () => categoryStatus.find((item) => item.name.toLowerCase() === category.toLowerCase()),
+    () => categoryStatus.find((item) => item.budget > 0 && item.name.toLowerCase() === category.toLowerCase()),
     [categoryStatus, category]
   );
 
@@ -242,9 +241,6 @@ export default function TransactionFormScreen({ navigation, route }) {
 
     try {
       await persistCustomCategories(nextCategories);
-      if (type === 'expense' && user?.uid) {
-        await ensureBudgetCategory(user.uid, name);
-      }
     } catch (error) {
       Alert.alert(t('common.saveFailed'), error.message);
     }
@@ -275,10 +271,6 @@ export default function TransactionFormScreen({ navigation, route }) {
         isRecurring: Boolean(editingItem?.isRecurring),
         date: buildTransactionDate(date, editingItem?.date),
       };
-
-      if (type === 'expense') {
-        await ensureBudgetCategory(user.uid, category);
-      }
 
       if (editingItem?.id) await editTransaction(user.uid, editingItem.id, payload);
       else await createTransaction(user.uid, payload);

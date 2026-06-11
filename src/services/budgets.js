@@ -1,4 +1,4 @@
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { normalizeCategory } from '../domain/models/financeModels';
 
@@ -35,28 +35,6 @@ export async function saveBudgetPlan(userId, payload) {
     {
       userId,
       categories: sanitizeCategories(payload.categories),
-      updatedAt: serverTimestamp(),
-      createdAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
-}
-
-export async function ensureBudgetCategory(userId, categoryName) {
-  const name = String(categoryName || '').trim();
-  if (!name) return;
-
-  const budgetDoc = doc(db, 'budgetPlans', userId);
-  const snapshot = await getDoc(budgetDoc);
-  const existing = snapshot.exists() ? sanitizeCategories(snapshot.data().categories) : [];
-  const exists = existing.some((item) => item.name.toLowerCase() === name.toLowerCase());
-  if (exists) return;
-
-  await setDoc(
-    budgetDoc,
-    {
-      userId,
-      categories: [...existing, { id: name.toLowerCase().replace(/\s+/g, '-'), name, budget: 0, rollover: false }],
       updatedAt: serverTimestamp(),
       createdAt: serverTimestamp(),
     },

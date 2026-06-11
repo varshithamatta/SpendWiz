@@ -38,8 +38,7 @@ function filterByPeriod(items, period) {
   const now = new Date();
 
   if (period === 'weekly') {
-    const start = new Date(now);
-    start.setDate(now.getDate() - 6);
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
     return items.filter((item) => {
       const d = new Date(item.date);
       return d >= start && d <= now;
@@ -47,12 +46,17 @@ function filterByPeriod(items, period) {
   }
 
   if (period === 'yearly') {
-    return items.filter((item) => new Date(item.date).getFullYear() === now.getFullYear());
+    const start = new Date(now.getFullYear(), 0, 1);
+    return items.filter((item) => {
+      const d = new Date(item.date);
+      return d >= start && d <= now;
+    });
   }
 
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
   return items.filter((item) => {
     const d = new Date(item.date);
-    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+    return d >= start && d <= now;
   });
 }
 
@@ -69,6 +73,28 @@ function getPeriodComparisonLabel(period) {
   return 'week';
 }
 
+function toLocalDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function formatCompactCurrency(value) {
+  const amount = Math.abs(Number(value || 0));
+  const sign = Number(value || 0) < 0 ? '-' : '';
+  const formatShortNumber = (nextValue) =>
+    Number(nextValue.toFixed(nextValue >= 10 ? 0 : 1)).toString();
+
+  if (amount >= 10000000) return `${sign}Rs ${formatShortNumber(amount / 10000000)}Cr`;
+  if (amount >= 100000) return `${sign}Rs ${formatShortNumber(amount / 100000)}L`;
+  if (amount >= 1000) return `${sign}Rs ${formatShortNumber(amount / 1000)}K`;
+  return `${sign}Rs ${Math.round(amount)}`;
+}
+
+function getBarHeight(value, maxValue) {
+  const amount = Number(value || 0);
+  if (amount <= 0 || maxValue <= 0) return 0;
+  return `${Math.max(6, (amount / maxValue) * 100)}%`;
+}
+
 function buildPeriodTrendData(items, period, referenceDate = new Date()) {
   const now = new Date(referenceDate);
   const normalizedItems = items
@@ -83,7 +109,7 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
     const buckets = Array.from({ length: 7 }, (_, index) => {
       const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
-      const key = date.toISOString().slice(0, 10);
+      const key = toLocalDateKey(date);
       return {
         key,
         label: date.toLocaleDateString('en-US', { weekday: 'short' }),
@@ -95,7 +121,7 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
 
     const bucketMap = new Map(buckets.map((bucket) => [bucket.key, bucket]));
     normalizedItems.forEach((item) => {
-      const key = item.date.toISOString().slice(0, 10);
+      const key = toLocalDateKey(item.date);
       const bucket = bucketMap.get(key);
       if (!bucket) return;
       if (item.type === 'income') bucket.income += item.amount;
@@ -216,30 +242,88 @@ function InsightHighlight({ title, detail, icon, tone = colors.primary }) {
   );
 }
 
-function TrendBars({ data }) {
-  const maxValue = Math.max(1, ...data.flatMap((item) => [item.income, item.expense]));
+function TrendBars({ data, t }) {
+  const chartRows = data.map((item) => ({
+    ...item,
+    income: Number(item.income || 0),
+    expense: Number(item.expense || 0),
+    net: Number(item.net ?? Number(item.income || 0) - Number(item.expense || 0)),
+  }));
+  const maxValue = Math.max(0, ...chartRows.flatMap((item) => [item.income, item.expense]));
+  const totals = chartRows.reduce(
+    (acc, item) => ({
+      income: acc.income + item.income,
+      expense: acc.expense + item.expense,
+      net: acc.net + item.net,
+    }),
+    { income: 0, expense: 0, net: 0 }
+  );
 
   return (
-    <View style={styles.chartWrap}>
-      {data.map((item) => (
-        <View key={item.key || item.label} style={styles.chartColumn}>
-          <View style={styles.chartBars}>
-            <View
-              style={[
-                styles.chartBar,
-                { height: `${(item.income / maxValue) * 100}%`, backgroundColor: colors.primary },
-              ]}
-            />
-            <View
-              style={[
-                styles.chartBar,
-                { height: `${(item.expense / maxValue) * 100}%`, backgroundColor: colors.danger },
-              ]}
-            />
-          </View>
-          <Text style={styles.chartLabel}>{item.displayLabel || item.label}</Text>
+    <View style={styles.chartBlock}>
+      <View style={styles.chartSummaryRow}>
+        <View style={styles.chartSummaryItem}>
+          <Text style={styles.chartSummaryLabel}>{t('common.income')}</Text>
+          <Text style={styles.chartSummaryValue}>{formatCurrency(totals.income)}</Text>
         </View>
-      ))}
+        <View style={styles.chartSummaryItem}>
+          <Text style={styles.chartSummaryLabel}>{t('common.expense')}</Text>
+          <Text style={[styles.chartSummaryValue, styles.chartExpenseValue]}>{formatCurrency(totals.expense)}</Text>
+        </View>
+        <View style={styles.chartSummaryItem}>
+          <Text style={styles.chartSummaryLabel}>{t('reports.savings')}</Text>
+          <Text style={[styles.chartSummaryValue, totals.net < 0 && styles.chartExpenseValue]}>{formatCurrency(totals.net)}</Text>
+        </View>
+      </View>
+
+      <View style={styles.chartPlotRow}>
+        <View style={styles.chartAxis}>
+          <Text style={styles.chartAxisLabel}>{formatCompactCurrency(maxValue)}</Text>
+          <Text style={styles.chartAxisLabel}>{formatCompactCurrency(maxValue / 2)}</Text>
+          <Text style={styles.chartAxisLabel}>Rs 0</Text>
+        </View>
+
+        <View style={styles.chartWrap}>
+          {chartRows.map((item) => (
+            <View key={item.key || item.label} style={styles.chartColumn}>
+              <View style={styles.chartBars}>
+                <View style={styles.chartBarSlot}>
+                  <View
+                    style={[
+                      styles.chartBar,
+                      { height: getBarHeight(item.income, maxValue), backgroundColor: colors.primary },
+                    ]}
+                  />
+                </View>
+                <View style={styles.chartBarSlot}>
+                  <View
+                    style={[
+                      styles.chartBar,
+                      { height: getBarHeight(item.expense, maxValue), backgroundColor: colors.danger },
+                    ]}
+                  />
+                </View>
+              </View>
+              <Text style={styles.chartLabel}>{item.displayLabel || item.label}</Text>
+              <Text style={styles.chartColumnExpense}>{formatCompactCurrency(item.expense)}</Text>
+            </View>
+          ))}
+          <View style={[styles.chartGridLine, styles.chartGridLineTop]} />
+          <View style={[styles.chartGridLine, styles.chartGridLineMiddle]} />
+          <View style={[styles.chartGridLine, styles.chartGridLineBottom]} />
+        </View>
+      </View>
+
+      <View style={styles.chartHintRow}>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
+          <Text style={styles.legendText}>{t('common.income')}</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
+          <Text style={styles.legendText}>{t('common.expense')}</Text>
+        </View>
+      </View>
     </View>
   );
 }
@@ -532,22 +616,13 @@ export default function ReportsScreen({ navigation }) {
 
         <SectionCard title={t('reports.incomeVsExpenseTitle')} subtitle={t('reports.incomeVsExpenseSubtitle', { period: t(`labels.periods.${period}`) })}>
           <TrendBars
+            t={t}
             data={
               trendChartData.length
                 ? trendChartData
                 : [{ label: t('reports.now'), income: periodSummary.income, expense: periodSummary.expense }]
             }
           />
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
-              <Text style={styles.legendText}>{t('common.income')}</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
-              <Text style={styles.legendText}>{t('common.expense')}</Text>
-            </View>
-          </View>
         </SectionCard>
 
         <SectionCard title={t('reports.topCategoriesTitle')} subtitle={t('reports.topCategoriesSubtitle')}>
@@ -894,35 +969,127 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontFamily: 'Inter_600SemiBold',
   },
+  chartBlock: {
+    gap: spacing.md,
+  },
+  chartSummaryRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  chartSummaryItem: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  chartSummaryLabel: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontFamily: 'Inter_500Medium',
+  },
+  chartSummaryValue: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+  },
+  chartExpenseValue: {
+    color: colors.danger,
+  },
+  chartPlotRow: {
+    minHeight: 188,
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  chartAxis: {
+    width: 48,
+    height: 152,
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingTop: 4,
+  },
+  chartAxisLabel: {
+    color: colors.textMuted,
+    fontSize: 10,
+    fontFamily: 'Inter_500Medium',
+  },
   chartWrap: {
-    height: 180,
+    flex: 1,
+    height: 188,
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.xs,
+    paddingTop: spacing.xs,
   },
   chartColumn: {
     flex: 1,
+    minWidth: 0,
+    height: '100%',
     alignItems: 'center',
-    gap: spacing.sm,
+    justifyContent: 'flex-end',
+    gap: spacing.xs,
+    zIndex: 1,
   },
   chartBars: {
     width: '100%',
-    height: 150,
+    height: 152,
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'center',
-    gap: 8,
+    gap: 5,
+  },
+  chartBarSlot: {
+    width: 28,
+    maxWidth: '48%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
   },
   chartBar: {
-    width: 16,
-    borderRadius: 999,
-    minHeight: 12,
+    width: 15,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+  },
+  chartGridLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: colors.border,
+    opacity: 0.45,
+    zIndex: 0,
+  },
+  chartGridLineTop: {
+    top: 20,
+  },
+  chartGridLineMiddle: {
+    top: 94,
+  },
+  chartGridLineBottom: {
+    top: 168,
   },
   chartLabel: {
     color: colors.textMuted,
-    fontSize: 11,
+    fontSize: 10,
+    textAlign: 'center',
     fontFamily: 'Inter_500Medium',
+  },
+  chartColumnExpense: {
+    color: colors.danger,
+    fontSize: 9,
+    textAlign: 'center',
+    fontFamily: 'Inter_600SemiBold',
+  },
+  chartHintRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
   },
   legendRow: {
     flexDirection: 'row',

@@ -27,7 +27,7 @@ export default function CategoriesScreen({ navigation }) {
     t('categories.benefitPlan'),
   ];
 
-  const activeRows = categoryStatus.filter((item) => item.budget > 0 || item.spent > 0);
+  const activeRows = categoryStatus.filter((item) => item.budget > 0);
   const hasBudgets = activeRows.length > 0;
   const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
   const hasIncomeTransactions = currentMonth.income > 0;
