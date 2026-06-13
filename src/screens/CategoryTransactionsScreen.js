@@ -26,13 +26,13 @@ import ActionSnackbar from '../components/ui/ActionSnackbar';
 import { useLanguage } from '../context/LanguageContext';
 import { formatDate, formatMonthName, formatTime } from '../utils/format';
 import { getCategoryLabel } from '../utils/localization';
+import { screenTopPadding } from '../theme/layout';
 
 const FILTERS = ['All', 'Today', 'Week', 'Month'];
 const SORT_OPTIONS = [
   { key: 'date', label: 'Latest' },
   { key: 'amount', label: 'Highest' },
 ];
-const QUICK_ADD_AMOUNTS = [100, 500, 1000];
 const SWIPE_HINT_KEY = 'hasSeenSwipeHint';
 
 function monthLabel(dateValue) {
@@ -508,27 +508,7 @@ export default function CategoryTransactionsScreen({ navigation, route }) {
                 : t('categoryTransactions.amountOver', { amount: formatCurrency(Math.abs(remainingBudget)) })}
             </Text>
           </View>
-        </View>
 
-        <View style={styles.quickSection}>
-          <Text style={styles.quickTitle}>{t('categoryTransactions.quickAdd')}</Text>
-          <View style={styles.quickChips}>
-            {QUICK_ADD_AMOUNTS.map((amount) => (
-              <Pressable
-                key={amount}
-                style={({ pressed }) => [styles.quickChip, pressed && styles.quickChipPressed]}
-                onPress={() =>
-                  navigation.navigate('TransactionForm', {
-                    prefillType: 'expense',
-                    prefillCategory: category,
-                    prefillAmount: String(amount),
-                  })
-                }
-              >
-                <Text style={styles.quickChipText}>+{amount}</Text>
-              </Pressable>
-            ))}
-          </View>
         </View>
       </View>
 
@@ -836,7 +816,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   topArea: {
     paddingTop: 24,
@@ -985,35 +965,6 @@ const styles = StyleSheet.create({
   remainingValue: {
     fontSize: 13,
     fontFamily: 'Inter_700Bold',
-  },
-  quickSection: {
-    marginTop: 16,
-    gap: spacing.sm,
-  },
-  quickTitle: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  quickChips: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  quickChip: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  quickChipPressed: {
-    borderColor: colors.primary,
-  },
-  quickChipText: {
-    color: colors.textPrimary,
-    fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
   },
   sheet: {
     flex: 1,

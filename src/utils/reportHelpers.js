@@ -1,12 +1,6 @@
 import { formatCurrency } from './format';
 import { getCategoryLabel, getFeasibilityLabel, getGoalRecommendationText } from './localization';
 
-export function getHealthLabel(score, t) {
-  if (score >= 75) return t('reports.healthGood');
-  if (score >= 50) return t('reports.healthAverage');
-  return t('reports.healthNeedsImprovement');
-}
-
 export function getAffordabilityLabel(result, t) {
   if (!result) return '';
   if (result.canAfford && result.remainingAfterPurchase >= result.buffer) return t('reports.affordable');

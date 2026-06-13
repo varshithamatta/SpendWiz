@@ -35,6 +35,16 @@ async function findGoalContributionTransactions(userId, goalId) {
   });
 }
 
+async function getAvailableBalance(userId) {
+  const snapshot = await getDocs(query(transactionsRef, where('userId', '==', userId)));
+
+  return snapshot.docs.reduce((balance, transactionDoc) => {
+    const item = transactionDoc.data() || {};
+    const amount = Math.max(0, Number(item.amount || 0));
+    return item.type === 'income' ? balance + amount : balance - amount;
+  }, 0);
+}
+
 export function subscribeGoals(userId, onUpdate, onError) {
   const goalsQuery = query(goalsRef, where('userId', '==', userId));
   return onSnapshot(
@@ -111,6 +121,11 @@ export async function addGoalContribution(userId, goalId, payload) {
   const amount = Number(payload?.amount || 0);
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new Error('Contribution amount must be greater than zero.');
+  }
+
+  const availableBalance = await getAvailableBalance(userId);
+  if (amount > availableBalance) {
+    throw new Error('Not enough available balance to add this money to the goal.');
   }
 
   const goal = normalizeGoal({ id: goalId, ...goalData });

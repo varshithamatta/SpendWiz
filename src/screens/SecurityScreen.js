@@ -8,6 +8,7 @@ import {
   verifyBiometric,
 } from '../services/security';
 import { colors, spacing } from '../theme/tokens';
+import { screenTopPadding } from '../theme/layout';
 import { useLanguage } from '../context/LanguageContext';
 
 function ToggleRow({ label, value, onValueChange, helper }) {
@@ -100,7 +101,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.bg,
     padding: spacing.md,
-    paddingTop: spacing.md + 5,
+    paddingTop: screenTopPadding + spacing.md,
   },
   header: {
     flexDirection: 'row',

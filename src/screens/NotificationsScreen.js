@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useNotifications } from '../context/NotificationsContext';
 import { useTransactions } from './TransactionsProvider';
 import { buildNotifications } from '../utils/notifications';
+import { screenTopPadding } from '../theme/layout';
 
 const COLORS = {
   primary: '#0466c8',
@@ -104,7 +105,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   topArea: {
     paddingTop: 25,

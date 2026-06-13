@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Pressable, SafeAreaView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationsContext';
 import { saveProfilePhoto, subscribeUserProfile } from '../services/profile';
 import { useLanguage } from '../context/LanguageContext';
+import { screenTopPadding } from '../theme/layout';
 
 export default function EditProfileScreen({ navigation }) {
   const { user } = useAuth();
@@ -196,7 +197,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#13c8a4',
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   top: {
     paddingHorizontal: 22,

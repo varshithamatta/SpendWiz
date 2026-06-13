@@ -233,7 +233,6 @@ function buildGoalNotificationEntries(goals = []) {
 export function buildNotificationEntries(input) {
   const entries = [
     ...buildBudgetNotificationEntries(input.overspendAlerts),
-    ...buildSavingsNotificationEntries(input),
     ...buildGoalNotificationEntries(input.goals),
   ];
 

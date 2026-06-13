@@ -7,7 +7,7 @@ const OLLAMA_BASE_URL = process.env.EXPO_PUBLIC_OLLAMA_BASE_URL;
 const OLLAMA_MODEL = process.env.EXPO_PUBLIC_OLLAMA_MODEL || 'llama3.2';
 const REQUEST_TIMEOUT_MS = 25000;
 const DEFAULT_SYSTEM_PROMPT =
-  'You are a personal finance assistant inside a budgeting app. Give concise, practical advice based on the user context. Use plain language, avoid pretending to know facts not present in the context, and never claim guarantees about financial outcomes.';
+  'You are an advanced personal finance assistant inside a budgeting app. Use the provided user finance context as your source of truth. Give practical, specific advice with exact INR amounts when available. Separate facts from recommendations. If the data is missing, say what is missing instead of guessing. Avoid investment, tax, or legal certainty; suggest professional advice for high-stakes decisions.';
 const AI_LANGUAGE_MAP = {
   en: { code: 'en', name: 'English', nativeName: 'English' },
   hi: { code: 'hi', name: 'Hindi', nativeName: '\u0939\u093f\u0902\u0926\u0940' },
@@ -41,14 +41,26 @@ function buildFinanceContextPayload(financeContext = {}) {
   const {
     totals = {},
     monthlySummary = [],
+    categoryStatus = [],
     topCategories = [],
     overspendAlerts = [],
+    budgetRecommendations = [],
+    savingsOpportunity = [],
+    recurringTransactions = [],
+    anomalies = [],
+    goals = [],
+    recentTransactions = [],
     trendAnalysis = {},
     savingsPrediction = {},
     languageCode = 'en',
     languageName = 'English',
   } = financeContext;
   const language = resolveAiLanguage(languageCode, languageName);
+  const latestMonth = monthlySummary[0] || null;
+  const latestIncome = toSafeNumber(latestMonth?.income);
+  const latestExpense = toSafeNumber(latestMonth?.expense);
+  const latestNet = toSafeNumber(latestMonth?.net);
+  const savingsRate = latestIncome > 0 ? latestNet / latestIncome : 0;
 
   return {
     language: language.name,
@@ -61,23 +73,112 @@ function buildFinanceContextPayload(financeContext = {}) {
     totals: {
       totalIncome: toSafeNumber(totals.totalIncome),
       totalExpense: toSafeNumber(totals.totalExpense),
+      totalGoalSavings: toSafeNumber(totals.totalGoalSavings),
       balance: toSafeNumber(totals.balance),
     },
-    latestMonth: monthlySummary[0]
+    health: {
+      latestMonthSavingsRate: Number((savingsRate * 100).toFixed(1)),
+      latestMonthSpendingRate: latestIncome > 0 ? Number(((latestExpense / latestIncome) * 100).toFixed(1)) : 0,
+      hasNegativeBalance: toSafeNumber(totals.balance) < 0,
+      hasMonthlyDeficit: latestNet < 0,
+      overspendCount: overspendAlerts.length,
+      anomalyCount: anomalies.length,
+      recurringPaymentCount: recurringTransactions.length,
+    },
+    latestMonth: latestMonth
       ? {
-          month: monthlySummary[0].month,
-          income: toSafeNumber(monthlySummary[0].income),
-          expense: toSafeNumber(monthlySummary[0].expense),
-          net: toSafeNumber(monthlySummary[0].net),
+          month: latestMonth.month,
+          income: latestIncome,
+          expense: latestExpense,
+          net: latestNet,
         }
       : null,
-    topCategories: topCategories.slice(0, 3).map((item) => ({
+    monthlyHistory: monthlySummary.slice(0, 6).map((item) => ({
+      month: item.month,
+      income: toSafeNumber(item.income),
+      expense: toSafeNumber(item.expense),
+      savings: toSafeNumber(item.net),
+    })),
+    categories: categoryStatus.slice(0, 10).map((item) => ({
+      name: item.name || 'Unknown',
+      budget: toSafeNumber(item.budget),
+      spent: toSafeNumber(item.spent),
+      remaining: toSafeNumber(item.remaining),
+      percentageUsed: toSafeNumber(item.percentageUsed),
+      isOverspent: Boolean(item.isOverspent),
+      trendDirection: item.trendDirection || 'stable',
+      lastMonthSpent: toSafeNumber(item.lastMonthSpent),
+    })),
+    topCategories: topCategories.slice(0, 5).map((item) => ({
       name: item.name || 'Unknown',
       spent: toSafeNumber(item.spent),
+      budget: toSafeNumber(item.budget),
+      remaining: toSafeNumber(item.remaining),
     })),
-    overspendCount: overspendAlerts.length,
-    savingsTrend: trendAnalysis.savingsTrend || 'stable',
-    projectedSavings: toSafeNumber(savingsPrediction.projectedSavings),
+    overspendAlerts: overspendAlerts.slice(0, 5).map((item) => ({
+      category: item.category,
+      overspendAmount: toSafeNumber(item.overspendAmount),
+      budget: toSafeNumber(item.budget),
+      spent: toSafeNumber(item.spent),
+      severity: item.severity,
+    })),
+    budgetRecommendations: budgetRecommendations.slice(0, 5).map((item) => ({
+      category: item.category,
+      type: item.type,
+      message: item.message,
+      recommendedBudget: toSafeNumber(item.recommendedBudget),
+      moveAmount: toSafeNumber(item.moveAmount),
+    })),
+    savingsOpportunity: savingsOpportunity.slice(0, 5).map((item) => ({
+      category: item.category,
+      amount: toSafeNumber(item.amount),
+      message: item.message,
+    })),
+    anomalies: anomalies.slice(0, 5).map((item) => ({
+      category: item.category,
+      amount: toSafeNumber(item.amount),
+      averageAmount: toSafeNumber(item.averageAmount),
+      date: item.date,
+    })),
+    recurringTransactions: recurringTransactions.slice(0, 6).map((item) => ({
+      merchantName: item.merchantName,
+      category: item.category,
+      amount: toSafeNumber(item.amount),
+      cadence: item.cadence,
+      occurrences: toSafeNumber(item.occurrences),
+    })),
+    goals: goals.slice(0, 6).map((goal) => ({
+      name: goal.title || goal.name,
+      targetAmount: toSafeNumber(goal.targetAmount),
+      currentSaved: toSafeNumber(goal.currentSaved ?? goal.currentAmount),
+      remaining: toSafeNumber(goal.remaining),
+      progressPercent: toSafeNumber(goal.progressPercent),
+      deadline: goal.deadline,
+      feasibility: goal.feasibility,
+      monthlyAllocation: toSafeNumber(goal.monthlyAllocation),
+      requiredMonthlySavings: toSafeNumber(goal.requiredMonthlySavings),
+      recommendation: goal.recommendation,
+    })),
+    recentTransactions: recentTransactions.slice(0, 12).map((item) => ({
+      type: item.type,
+      category: item.category,
+      amount: toSafeNumber(item.amount),
+      date: item.date,
+      merchantName: item.merchantName,
+      source: item.source,
+    })),
+    trends: {
+      savingsTrend: trendAnalysis.savingsTrend || 'stable',
+      expenseTrend: trendAnalysis.expenseTrend || 'stable',
+      incomeTrend: trendAnalysis.incomeTrend || 'stable',
+    },
+    savingsPrediction: {
+      projectedIncome: toSafeNumber(savingsPrediction.projectedIncome),
+      projectedExpense: toSafeNumber(savingsPrediction.projectedExpense),
+      projectedSavings: toSafeNumber(savingsPrediction.projectedSavings),
+      currentSavings: toSafeNumber(savingsPrediction.currentSavings),
+      periodProgress: toSafeNumber(savingsPrediction.periodProgress),
+    },
   };
 }
 
@@ -112,6 +213,12 @@ Reply entirely in ${contextPayload.language} (${contextPayload.languageCode}).
 Match the app language in every reply unless the user explicitly asks for a different language.
 Use Indian Rupees (INR) and the \u20B9 symbol for all money amounts.
 Do not use the dollar sign unless the user is specifically asking about US dollars.
+Prefer this answer shape:
+- Direct answer first.
+- 2 to 5 data-backed observations using exact amounts.
+- 2 to 4 next actions ordered by priority.
+- One short caution or missing-data note when needed.
+Do not invent transactions, income, categories, or goals that are not in the context.
 
 Current finance summary:
 ${JSON.stringify(contextPayload, null, 2)}`,

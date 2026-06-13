@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useLanguage } from '../context/LanguageContext';
+import { screenTopPadding } from '../theme/layout';
 
 export const ONBOARDING_STORAGE_KEY = 'onboarding-completed';
 
@@ -231,7 +232,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   topGlow: {
     position: 'absolute',

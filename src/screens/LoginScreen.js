@@ -12,6 +12,7 @@ import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { auth } from '../config/firebase';
 import { useLanguage } from '../context/LanguageContext';
 import BrandMark from '../components/BrandMark';
+import { screenTopPadding } from '../theme/layout';
 
 const googleSignInConfig = {
   webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
@@ -106,12 +107,9 @@ export default function LoginScreen() {
         if (!idToken) {
           idToken = tokens?.idToken ?? null;
         }
-      } catch (tokenError) {
-        console.log('[AuthDebug] token fetch error:', tokenError?.message);
+      } catch {
+        // Continue with the token returned by signIn when getTokens is unavailable.
       }
-
-      console.log('[AuthDebug] id_token present:', Boolean(idToken));
-      console.log('[AuthDebug] access_token present:', Boolean(accessToken));
 
       if (!idToken && !accessToken) {
         Alert.alert(t('login.signInFailed'), t('login.noGoogleCredential'));
@@ -120,10 +118,8 @@ export default function LoginScreen() {
 
       const credential = GoogleAuthProvider.credential(idToken, accessToken);
       await signInWithCredential(auth, credential);
-      console.log('[AuthDebug] Firebase signInWithCredential success');
     } catch (error) {
       if (isErrorWithCode(error)) {
-        console.log('[AuthDebug] Google sign-in error code:', error.code);
         if (error.code === statusCodes.IN_PROGRESS) {
           return;
         }
@@ -132,8 +128,6 @@ export default function LoginScreen() {
           return;
         }
       }
-      console.log('[AuthDebug] sign-in error code:', error?.code);
-      console.log('[AuthDebug] sign-in error message:', error?.message);
       Alert.alert(t('login.signInFailed'), getSignInErrorMessage(error));
     } finally {
       setSubmitting(false);
@@ -181,7 +175,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   topArea: {
     flex: 1,

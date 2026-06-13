@@ -54,6 +54,10 @@ function getTransactionMerchant(item) {
   return String(item.merchantName || item.note || item.category || '').trim();
 }
 
+function isGoalContribution(item) {
+  return item.source === 'goal-contribution';
+}
+
 function daysBetween(a, b) {
   return Math.abs(new Date(a) - new Date(b)) / (1000 * 60 * 60 * 24);
 }
@@ -84,11 +88,12 @@ export function calculateTotals(transactions) {
   return normalized.reduce(
     (acc, item) => {
       if (item.type === 'income') acc.totalIncome += item.amount;
+      else if (isGoalContribution(item)) acc.totalGoalSavings += item.amount;
       else acc.totalExpense += item.amount;
-      acc.balance = acc.totalIncome - acc.totalExpense;
+      acc.balance = acc.totalIncome - acc.totalExpense - acc.totalGoalSavings;
       return acc;
     },
-    { totalIncome: 0, totalExpense: 0, balance: 0 }
+    { totalIncome: 0, totalExpense: 0, totalGoalSavings: 0, balance: 0 }
   );
 }
 
@@ -101,10 +106,13 @@ export function buildMonthlySummary(transactions) {
     }
 
     if (item.type === 'income') acc[month].income += item.amount;
+    else if (isGoalContribution(item)) acc[month].goalSavings = (acc[month].goalSavings || 0) + item.amount;
     else acc[month].expense += item.amount;
 
-    const categoryKey = String(item.category || 'Uncategorized');
-    acc[month].categories[categoryKey] = (acc[month].categories[categoryKey] || 0) + item.amount;
+    if (!isGoalContribution(item)) {
+      const categoryKey = String(item.category || 'Uncategorized');
+      acc[month].categories[categoryKey] = (acc[month].categories[categoryKey] || 0) + item.amount;
+    }
     acc[month].net = acc[month].income - acc[month].expense;
     return acc;
   }, {});
@@ -116,7 +124,7 @@ export function calculateCategorySpending(transactions, categories) {
   const normalizedCategories = categories.map((item) => normalizeCategory(item));
   const expenseItems = transactions
     .map((item) => normalizeTransaction(item))
-    .filter((item) => item.type === 'expense');
+    .filter((item) => item.type === 'expense' && !isGoalContribution(item));
   const currentWindow = getMonthWindow();
   const previousWindow = getPreviousMonthWindow();
   const currentMonthExpenses = expenseItems.filter((item) => isWithinWindow(item.date, currentWindow));
@@ -295,15 +303,6 @@ export function analyzeTrends(monthlySummary) {
   };
 }
 
-export function calculateHealthScore({ savingsRate, consistencyScore, overspendCount }) {
-  const weighted =
-    Math.max(0, Math.min(100, savingsRate * 100)) * 0.45 +
-    Math.max(0, Math.min(100, consistencyScore)) * 0.35 +
-    Math.max(0, 100 - overspendCount * 12) * 0.2;
-
-  return Math.round(Math.max(0, Math.min(100, weighted)));
-}
-
 export function buildBudgetSuggestions(transactions, categories, referenceDate = new Date()) {
   const normalized = transactions.map((item) => normalizeTransaction(item));
   const normalizedCategories = categories.map((item) => normalizeCategory(item));
@@ -312,7 +311,7 @@ export function buildBudgetSuggestions(transactions, categories, referenceDate =
 
   const recentExpenses = normalized.filter((item) => {
     const date = new Date(item.date);
-    return item.type === 'expense' && date >= thirtyDaysAgo && date <= referenceDate;
+    return item.type === 'expense' && !isGoalContribution(item) && date >= thirtyDaysAgo && date <= referenceDate;
   });
 
   const spentByCategory = recentExpenses.reduce((acc, item) => {
@@ -357,7 +356,7 @@ export function detectRecurringTransactions(transactions, referenceDate = new Da
   ninetyDaysAgo.setDate(referenceDate.getDate() - 90);
   const normalized = transactions
     .map((item) => normalizeTransaction(item))
-    .filter((item) => item.type === 'expense' && new Date(item.date) >= ninetyDaysAgo)
+    .filter((item) => item.type === 'expense' && !isGoalContribution(item) && new Date(item.date) >= ninetyDaysAgo)
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 
   const groups = normalized.reduce((acc, item) => {
@@ -398,7 +397,7 @@ export function detectAnomalies(transactions, referenceDate = new Date()) {
   ninetyDaysAgo.setDate(referenceDate.getDate() - 90);
   const normalized = transactions
     .map((item) => normalizeTransaction(item))
-    .filter((item) => item.type === 'expense' && new Date(item.date) >= ninetyDaysAgo)
+    .filter((item) => item.type === 'expense' && !isGoalContribution(item) && new Date(item.date) >= ninetyDaysAgo)
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 
   const byCategory = normalized.reduce((acc, item) => {
@@ -654,7 +653,7 @@ export function calculateConsistencyScore(transactions, referenceDate = new Date
 
   const recentExpenses = normalized.filter((item) => {
     const date = new Date(item.date);
-    return item.type === 'expense' && date >= ninetyDaysAgo && date <= referenceDate;
+    return item.type === 'expense' && !isGoalContribution(item) && date >= ninetyDaysAgo && date <= referenceDate;
   });
 
   if (recentExpenses.length === 0) return 50;
@@ -679,34 +678,6 @@ export function calculateConsistencyScore(transactions, referenceDate = new Date
   return Math.round(Math.max(0, Math.min(100, rawScore)));
 }
 
-export function hasEnoughHealthScoreData(transactions, monthlySummary, referenceDate = new Date()) {
-  const currentMonth = monthlySummary?.[0] || { income: 0 };
-  if ((currentMonth.income || 0) <= 0) return false;
-
-  const normalized = transactions.map((item) => normalizeTransaction(item));
-  const ninetyDaysAgo = new Date(referenceDate);
-  ninetyDaysAgo.setDate(referenceDate.getDate() - 90);
-
-  const recentExpenses = normalized.filter((item) => {
-    const date = new Date(item.date);
-    return item.type === 'expense' && date >= ninetyDaysAgo && date <= referenceDate;
-  });
-
-  if (recentExpenses.length < 3) return false;
-
-  const activeWeeks = new Set(
-    recentExpenses.map((item) => {
-      const date = new Date(item.date);
-      const day = date.getDay();
-      const monday = new Date(date);
-      monday.setDate(date.getDate() - ((day + 6) % 7));
-      return monday.toISOString().slice(0, 10);
-    })
-  );
-
-  return activeWeeks.size >= 2;
-}
-
 export function buildFinanceState({ transactions, categories, goals }) {
   const normalizedTransactions = transactions.map((item) => normalizeTransaction(item));
   const analysisTransactions = normalizedTransactions.filter((item) => item.source !== 'goal-contribution');
@@ -718,13 +689,15 @@ export function buildFinanceState({ transactions, categories, goals }) {
     isAnomaly: anomalyIds.has(item.id),
   }));
 
+  const analysisSmartTransactions = smartTransactions.filter((item) => !isGoalContribution(item));
+
   const totals = calculateTotals(smartTransactions);
-  const monthlySummary = buildMonthlySummary(smartTransactions);
-  const categoryStatus = calculateCategorySpending(smartTransactions, categories);
+  const monthlySummary = buildMonthlySummary(analysisSmartTransactions);
+  const categoryStatus = calculateCategorySpending(analysisSmartTransactions, categories);
   const overspendAlerts = detectOverspend(categoryStatus);
-  const savingsPrediction = calculateSavingsPrediction(smartTransactions);
+  const savingsPrediction = calculateSavingsPrediction(analysisSmartTransactions);
   const trendAnalysis = analyzeTrends(monthlySummary);
-  const budgetSuggestions = buildBudgetSuggestions(smartTransactions, categories);
+  const budgetSuggestions = buildBudgetSuggestions(analysisSmartTransactions, categories);
   const budgetRecommendations = buildBudgetRecommendations(categoryStatus, budgetSuggestions);
   const savingsOpportunity = buildSavingsOpportunity(categoryStatus);
   const smartGoals = buildSmartGoals(goals, smartTransactions, monthlySummary);
@@ -737,22 +710,12 @@ export function buildFinanceState({ transactions, categories, goals }) {
 
   const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
   const savingsRate = currentMonth.income > 0 ? currentMonth.net / currentMonth.income : 0;
-  const consistencyScore = calculateConsistencyScore(smartTransactions);
-  const hasHealthScoreData = hasEnoughHealthScoreData(smartTransactions, monthlySummary);
-  const healthScore = hasHealthScoreData
-    ? calculateHealthScore({
-        savingsRate,
-        consistencyScore,
-        overspendCount: overspendAlerts.length,
-      })
-    : 0;
+  const consistencyScore = calculateConsistencyScore(analysisSmartTransactions);
 
   const userFinanceProfile = normalizeUserFinanceProfile({
     savingsRate,
     consistencyScore,
     overspendCount: overspendAlerts.length,
-    healthScore,
-    hasHealthScoreData,
   });
 
   const aiContext = normalizeAIContext({

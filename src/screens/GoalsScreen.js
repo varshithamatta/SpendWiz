@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -19,7 +21,8 @@ import { addGoalContribution, createGoal, deleteGoal, updateGoal } from '../serv
 import { formatCurrency, formatDate, formatMonthName } from '../utils/format';
 import ProgressBar from '../components/ui/ProgressBar';
 import { colors, spacing } from '../theme/tokens';
-import { getFeasibilityLabel, getGoalRecommendationText, getLocaleTag, getPriorityLabel } from '../utils/localization';
+import { getFeasibilityLabel, getGoalRecommendationText, getLocaleTag } from '../utils/localization';
+import { screenTopPadding } from '../theme/layout';
 
 const emptyDraft = {
   id: '',
@@ -80,6 +83,10 @@ function shiftMonth(date, offset) {
   return new Date(date.getFullYear(), date.getMonth() + offset, 1);
 }
 
+function shiftYear(date, offset) {
+  return new Date(date.getFullYear() + offset, date.getMonth(), 1);
+}
+
 function getPickerMonth(dateKey) {
   const parsed = parseDateKey(dateKey);
   return parsed ? new Date(parsed.getFullYear(), parsed.getMonth(), 1) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -122,6 +129,13 @@ export default function GoalsScreen({ navigation }) {
       )
     );
   }, [localeTag]);
+  const monthLabels = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, index) =>
+        new Date(2024, index, 1).toLocaleDateString(localeTag, { month: 'short' })
+      ),
+    [localeTag]
+  );
   const calendarDays = useMemo(() => {
     const year = deadlinePickerMonth.getFullYear();
     const month = deadlinePickerMonth.getMonth();
@@ -278,9 +292,7 @@ export default function GoalsScreen({ navigation }) {
           <Ionicons name="arrow-back" size={20} color={colors.text} />
         </Pressable>
         <Text style={styles.headerTitle}>{t('goals.title')}</Text>
-        <Pressable onPress={openCreate}>
-          <Ionicons name="add-circle-outline" size={22} color={colors.primary} />
-        </Pressable>
+        <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -293,61 +305,96 @@ export default function GoalsScreen({ navigation }) {
             </Pressable>
           </View>
         ) : (
-          activeGoals.map((goal, index) => {
-            const progress = goal.progress ?? (goal.targetAmount > 0 ? Math.min(1, goal.currentSaved / goal.targetAmount) : 0);
-            const safeKey = goal.id || `${goal.name || 'goal'}-${goal.deadline || 'no-deadline'}-${goal.targetAmount || 0}-${index}`;
-            return (
-              <Pressable key={safeKey} style={styles.goalCard} onPress={() => openEdit(goal)} onLongPress={() => onDelete(goal)}>
-                <View style={styles.goalHeader}>
-                  <View style={styles.goalTitleWrap}>
-                    <Text style={styles.goalName}>{goal.title || goal.name}</Text>
-                    <Text style={[styles.feasibilityText, { color: getFeasibilityColor(goal.feasibility) }]}>
-                      {getFeasibilityLabel(goal.feasibility, t)}
+          <>
+            {activeGoals.map((goal, index) => {
+              const progress = goal.progress ?? (goal.targetAmount > 0 ? Math.min(1, goal.currentSaved / goal.targetAmount) : 0);
+              const safeKey = goal.id || `${goal.name || 'goal'}-${goal.deadline || 'no-deadline'}-${goal.targetAmount || 0}-${index}`;
+              return (
+                <Pressable key={safeKey} style={styles.goalCard} onPress={() => openEdit(goal)}>
+                  <View style={styles.goalHeader}>
+                    <View style={styles.goalTitleWrap}>
+                      <Text style={styles.goalName}>{goal.title || goal.name}</Text>
+                      <Text style={[styles.feasibilityText, { color: getFeasibilityColor(goal.feasibility) }]}>
+                        {getFeasibilityLabel(goal.feasibility, t)}
+                      </Text>
+                    </View>
+                    <Text style={styles.goalPercent}>{goal.progressPercent || Math.round(progress * 100)}%</Text>
+                  </View>
+                  <ProgressBar progress={progress} color={getFeasibilityColor(goal.feasibility)} height={10} />
+                  <View style={styles.goalAmountRow}>
+                    <Text style={styles.goalAmount}>{t('goals.savedLabel', { amount: formatCurrency(goal.currentSaved) })}</Text>
+                    <Text style={styles.goalAmount}>{t('goals.remainingLabel', { amount: formatCurrency(goal.remaining) })}</Text>
+                  </View>
+                  <View style={styles.goalMetaRight}>
+                    <Text style={styles.goalMetaText}>
+                      {goal.deadline ? t('goals.deadline', { date: formatDate(goal.deadline) }) : t('goals.noDeadline')}
                     </Text>
                   </View>
-                  <Text style={styles.goalPercent}>{goal.progressPercent || Math.round(progress * 100)}%</Text>
-                </View>
-                <ProgressBar progress={progress} color={getFeasibilityColor(goal.feasibility)} height={10} />
-                <View style={styles.goalAmountRow}>
-                  <Text style={styles.goalAmount}>{t('goals.savedLabel', { amount: formatCurrency(goal.currentSaved) })}</Text>
-                  <Text style={styles.goalAmount}>{t('goals.remainingLabel', { amount: formatCurrency(goal.remaining) })}</Text>
-                </View>
-                <View style={styles.goalMeta}>
-                  <Text style={styles.goalMetaText}>{t('goals.priorityLabel', { value: getPriorityLabel(goal.priority, t) })}</Text>
-                  <Text style={styles.goalMetaText}>
-                    {goal.deadline ? t('goals.deadline', { date: formatDate(goal.deadline) }) : t('goals.noDeadline')}
-                  </Text>
-                </View>
-                <View style={styles.goalMeta}>
-                  <Text style={styles.goalMetaText}>{t('goals.priorityShare', { percent: goal.allocationPercent || 0 })}</Text>
-                  <Text style={styles.goalMetaText}>
-                    {goal.monthsToGoal
-                      ? t('goals.etaMonths', { count: goal.monthsToGoal, suffix: goal.monthsToGoal === 1 ? '' : 's' })
-                      : t('goals.etaKeepAdding')}
-                  </Text>
-                </View>
-                <Text style={styles.recommendationText}>{getGoalRecommendationText(goal, t)}</Text>
-                <View style={styles.goalActions}>
-                  <Pressable style={styles.secondaryButton} onPress={() => openContribution(goal)}>
-                    <Text style={styles.secondaryButtonText}>{t('goals.addMoney')}</Text>
-                  </Pressable>
-                </View>
-                {goal.milestone === 'halfway' ? (
-                  <Text style={styles.celebrationText}>{t('goals.milestoneHalfway')}</Text>
-                ) : null}
-                {goal.milestone === 'complete' ? (
-                  <Text style={styles.celebrationText}>{t('goals.milestoneComplete')}</Text>
-                ) : null}
-              </Pressable>
-            );
-          })
+                  <View style={styles.goalMetaRight}>
+                    <Text style={styles.goalMetaText}>
+                      {goal.monthsToGoal
+                        ? t('goals.etaMonths', { count: goal.monthsToGoal, suffix: goal.monthsToGoal === 1 ? '' : 's' })
+                        : t('goals.etaKeepAdding')}
+                    </Text>
+                  </View>
+                  <Text style={styles.recommendationText}>{getGoalRecommendationText(goal, t)}</Text>
+                  <View style={styles.goalActions}>
+                    <Pressable
+                      style={styles.secondaryButton}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        openContribution(goal);
+                      }}
+                    >
+                      <Text style={styles.secondaryButtonText}>{t('goals.addMoney')}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.deleteButton}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        onDelete(goal);
+                      }}
+                    >
+                      <Text style={styles.deleteButtonText}>{t('goals.deleteGoal')}</Text>
+                    </Pressable>
+                  </View>
+                  {goal.milestone === 'halfway' ? (
+                    <Text style={styles.celebrationText}>{t('goals.milestoneHalfway')}</Text>
+                  ) : null}
+                  {goal.milestone === 'complete' ? (
+                    <Text style={styles.celebrationText}>{t('goals.milestoneComplete')}</Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+            <Pressable style={styles.createGoalFooterButton} onPress={openCreate}>
+              <Ionicons name="add-outline" size={18} color="#ffffff" />
+              <Text style={styles.primaryButtonText}>{t('goals.createGoal')}</Text>
+            </Pressable>
+          </>
         )}
       </ScrollView>
 
-      <Modal transparent visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{draft.id ? t('goals.editGoal') : t('goals.newGoal')}</Text>
+      <Modal
+        transparent
+        visible={open}
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.keyboardAvoidingView}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalBackdrop}>
+            <ScrollView
+              style={styles.modalCard}
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.modalTitle}>{draft.id ? t('goals.editGoal') : t('goals.newGoal')}</Text>
 
             <TextInput
               value={draft.name}
@@ -413,8 +460,9 @@ export default function GoalsScreen({ navigation }) {
                 <Text style={styles.primaryButtonText}>{saving ? t('goals.saving') : t('goals.saveGoal')}</Text>
               </Pressable>
             </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
@@ -428,19 +476,38 @@ export default function GoalsScreen({ navigation }) {
             <View style={styles.calendarHeader}>
               <Pressable
                 style={({ pressed }) => [styles.calendarNavButton, pressed && styles.calendarNavButtonPressed]}
-                onPress={() => setDeadlinePickerMonth((prev) => shiftMonth(prev, -1))}
+                onPress={() => setDeadlinePickerMonth((prev) => shiftYear(prev, -1))}
               >
                 <Ionicons name="chevron-back" size={18} color={colors.text} />
               </Pressable>
               <Text style={styles.calendarMonthTitle}>
-                {formatMonthName(deadlinePickerMonth, { month: 'long', year: 'numeric' })}
+                {deadlinePickerMonth.getFullYear()}
               </Text>
               <Pressable
                 style={({ pressed }) => [styles.calendarNavButton, pressed && styles.calendarNavButtonPressed]}
-                onPress={() => setDeadlinePickerMonth((prev) => shiftMonth(prev, 1))}
+                onPress={() => setDeadlinePickerMonth((prev) => shiftYear(prev, 1))}
               >
                 <Ionicons name="chevron-forward" size={18} color={colors.text} />
               </Pressable>
+            </View>
+
+            <View style={styles.calendarMonthGrid}>
+              {monthLabels.map((label, index) => {
+                const active = index === deadlinePickerMonth.getMonth();
+                return (
+                  <Pressable
+                    key={`${label}-${index}`}
+                    style={({ pressed }) => [
+                      styles.calendarMonthButton,
+                      active && styles.calendarMonthButtonActive,
+                      pressed && styles.calendarDayButtonPressed,
+                    ]}
+                    onPress={() => setDeadlinePickerMonth((prev) => new Date(prev.getFullYear(), index, 1))}
+                  >
+                    <Text style={[styles.calendarMonthText, active && styles.calendarMonthTextActive]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
             <View style={styles.calendarWeekRow}>
@@ -497,11 +564,27 @@ export default function GoalsScreen({ navigation }) {
         </Pressable>
       </Modal>
 
-      <Modal transparent visible={contributionOpen} animationType="slide" onRequestClose={() => setContributionOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{t('goals.addMoney')}</Text>
-            <Text style={styles.helperText}>{contributionDraft.goalName}</Text>
+      <Modal
+        transparent
+        visible={contributionOpen}
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setContributionOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.keyboardAvoidingView}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalBackdrop}>
+            <ScrollView
+              style={styles.modalCard}
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.modalTitle}>{t('goals.addMoney')}</Text>
+              <Text style={styles.helperText}>{contributionDraft.goalName}</Text>
 
             <TextInput
               value={contributionDraft.amount}
@@ -536,8 +619,9 @@ export default function GoalsScreen({ navigation }) {
                 </Text>
               </Pressable>
             </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -547,7 +631,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   header: {
     flexDirection: 'row',
@@ -560,6 +644,10 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 18,
     fontFamily: 'Inter_700Bold',
+  },
+  headerSpacer: {
+    width: 20,
+    height: 20,
   },
   content: {
     paddingHorizontal: spacing.md,
@@ -627,9 +715,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  goalMeta: {
+  goalMetaRight: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
   },
   goalMetaText: {
     color: colors.subtext,
@@ -645,11 +733,29 @@ const styles = StyleSheet.create({
   goalActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    gap: spacing.sm,
+    flexWrap: 'wrap',
+  },
+  deleteButton: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  deleteButtonText: {
+    color: colors.danger,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
   },
   celebrationText: {
     color: colors.success,
     fontSize: 12,
     fontFamily: 'Inter_700Bold',
+  },
+  keyboardAvoidingView: {
+    flex: 1,
   },
   modalBackdrop: {
     flex: 1,
@@ -662,6 +768,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     padding: spacing.md,
     gap: spacing.sm,
+    maxHeight: '88%',
+  },
+  modalScrollContent: {
+    gap: spacing.sm,
+    paddingBottom: spacing.sm,
   },
   modalTitle: {
     color: colors.text,
@@ -784,6 +895,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
   },
+  createGoalFooterButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
   primaryButtonText: {
     color: '#ffffff',
     fontSize: 13,
@@ -844,6 +966,61 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 16,
     fontFamily: 'Inter_700Bold',
+  },
+  calendarYearRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  calendarYearButton: {
+    minHeight: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  calendarYearButtonText: {
+    color: colors.text,
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarYearText: {
+    color: colors.text,
+    fontSize: 15,
+    fontFamily: 'Inter_700Bold',
+  },
+  calendarMonthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  calendarMonthButton: {
+    width: '23.5%',
+    minHeight: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  calendarMonthButtonActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  calendarMonthText: {
+    color: colors.text,
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarMonthTextActive: {
+    color: '#ffffff',
   },
   calendarWeekRow: {
     flexDirection: 'row',
