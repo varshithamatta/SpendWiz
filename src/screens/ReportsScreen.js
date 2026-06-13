@@ -10,19 +10,12 @@ import ProgressBar from '../components/ui/ProgressBar';
 import { colors, spacing } from '../theme/tokens';
 import { useLanguage } from '../context/LanguageContext';
 import {
-  getAnomalyText,
-  getBudgetRecommendationText,
   getCategoryLabel,
-  getRecurringTransactionText,
-  getSavingsOpportunityText,
 } from '../utils/localization';
-import {
-  getAffordabilityLabel,
-  getGoalAdviceText,
-  getKeyInsight,
-} from '../utils/reportHelpers';
+import { getAffordabilityLabel } from '../utils/reportHelpers';
+import { screenTopPadding } from '../theme/layout';
 
-const PERIODS = ['monthly', 'weekly', 'yearly'];
+const PERIODS = ['weekly', 'monthly', 'yearly'];
 
 function buildWelcomeChatMessage(t) {
   return {
@@ -34,12 +27,13 @@ function buildWelcomeChatMessage(t) {
 
 function filterByPeriod(items, period) {
   const now = new Date();
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
   if (period === 'weekly') {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
     return items.filter((item) => {
       const d = new Date(item.date);
-      return d >= start && d <= now;
+      return d >= start && d <= endOfToday;
     });
   }
 
@@ -47,14 +41,14 @@ function filterByPeriod(items, period) {
     const start = new Date(now.getFullYear(), 0, 1);
     return items.filter((item) => {
       const d = new Date(item.date);
-      return d >= start && d <= now;
+      return d >= start && d <= endOfToday;
     });
   }
 
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
   return items.filter((item) => {
     const d = new Date(item.date);
-    return d >= start && d <= now;
+    return d >= start && d <= endOfToday;
   });
 }
 
@@ -80,18 +74,24 @@ function getBarHeight(value, maxValue) {
   return `${Math.max(6, (amount / maxValue) * 100)}%`;
 }
 
+function isGoalContribution(item) {
+  return item.source === 'goal-contribution';
+}
+
 function buildPeriodTrendData(items, period, referenceDate = new Date()) {
   const now = new Date(referenceDate);
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
   const normalizedItems = items
     .map((item) => ({
       type: item.type,
+      source: item.source,
       amount: Number(item.amount || 0),
       date: new Date(item.date),
     }))
     .filter((item) => !Number.isNaN(item.date.getTime()));
 
   if (period === 'weekly') {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
     const buckets = Array.from({ length: 7 }, (_, index) => {
       const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
       const key = toLocalDateKey(date);
@@ -110,7 +110,7 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
       const bucket = bucketMap.get(key);
       if (!bucket) return;
       if (item.type === 'income') bucket.income += item.amount;
-      else bucket.expense += item.amount;
+      else if (!isGoalContribution(item)) bucket.expense += item.amount;
       bucket.net = bucket.income - bucket.expense;
     });
 
@@ -138,7 +138,7 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
       const bucket = bucketMap.get(key);
       if (!bucket) return;
       if (item.type === 'income') bucket.income += item.amount;
-      else bucket.expense += item.amount;
+      else if (!isGoalContribution(item)) bucket.expense += item.amount;
       bucket.net = bucket.income - bucket.expense;
     });
 
@@ -165,12 +165,12 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
   });
 
   normalizedItems.forEach((item) => {
-    if (item.date < startOfMonth || item.date > now) return;
+    if (item.date < startOfMonth || item.date > endOfToday) return;
     const bucketIndex = Math.min(bucketCount - 1, Math.floor((item.date.getDate() - 1) / 7));
     const bucket = buckets[bucketIndex];
     if (!bucket) return;
     if (item.type === 'income') bucket.income += item.amount;
-    else bucket.expense += item.amount;
+    else if (!isGoalContribution(item)) bucket.expense += item.amount;
     bucket.net = bucket.income - bucket.expense;
   });
 
@@ -180,22 +180,76 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
   }));
 }
 
-function getDeltaPercent(current, previous) {
-  if (!previous) return current > 0 ? 100 : 0;
-  return ((current - previous) / Math.abs(previous)) * 100;
+function toMonthKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function getComparisonTone(delta) {
-  if (delta > 0) return colors.success;
-  if (delta < 0) return colors.danger;
-  return colors.textMuted;
+function fromMonthKey(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(year, month - 1, 1);
 }
 
-function getFeasibilityColor(value) {
-  if (value === 'Achievable') return colors.success;
-  if (value === 'Risky') return colors.warning;
-  if (value === 'Paused') return colors.textMuted;
-  return colors.danger;
+function addMonths(date, count) {
+  return new Date(date.getFullYear(), date.getMonth() + count, 1);
+}
+
+function formatMonthLabel(monthKey) {
+  return fromMonthKey(monthKey).toLocaleDateString('en-IN', {
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function buildMonthComparisonRows(items, referenceDate = new Date()) {
+  const currentMonth = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), 1);
+  let earliestMonth = currentMonth;
+  const monthMap = new Map();
+
+  items.forEach((item) => {
+    const date = new Date(item.date);
+    if (Number.isNaN(date.getTime())) return;
+
+    const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
+    if (monthStart < earliestMonth) earliestMonth = monthStart;
+
+    const key = toMonthKey(monthStart);
+    const current = monthMap.get(key) || { month: key, income: 0, expense: 0, savings: 0 };
+    const amount = Number(item.amount || 0);
+
+    if (item.type === 'income') current.income += amount;
+    else if (!isGoalContribution(item)) current.expense += amount;
+
+    current.savings = current.income - current.expense;
+    monthMap.set(key, current);
+  });
+
+  const rows = [];
+  for (let cursor = earliestMonth; cursor <= currentMonth; cursor = addMonths(cursor, 1)) {
+    const key = toMonthKey(cursor);
+    rows.push(monthMap.get(key) || { month: key, income: 0, expense: 0, savings: 0 });
+  }
+
+  return rows.reverse();
+}
+
+function getAmountTone(metric, diff) {
+  if (diff === 0) return colors.textMuted;
+  if (metric === 'expense') return diff < 0 ? colors.success : colors.warning;
+  return diff > 0 ? colors.success : colors.danger;
+}
+
+function getComparisonText(metric, diff) {
+  const amount = formatCurrency(Math.abs(diff));
+  if (diff === 0) return 'No change';
+  if (metric === 'expense') return diff < 0 ? `Reduced by ${amount}` : `Increased by ${amount}`;
+  return diff > 0 ? `Increased by ${amount}` : `Reduced by ${amount}`;
+}
+
+function getAdvisorToneColor(tone) {
+  if (tone === 'success') return colors.success;
+  if (tone === 'warning') return colors.warning;
+  if (tone === 'danger') return colors.danger;
+  return colors.primary;
 }
 
 function normalizeChatReply(text) {
@@ -203,38 +257,28 @@ function normalizeChatReply(text) {
     .split(/\n+/)
     .map((line) => line.trim())
     .filter(Boolean)
-    .slice(0, 4)
+    .slice(0, 8)
     .map((line) => {
       const cleaned = line.replace(/\*\*/g, '').replace(/^[-*]\s*/, '').trim();
-      return cleaned.startsWith('1.') || cleaned.startsWith('2.') || cleaned.startsWith('3.')
+      return /^(\d+\.|-)\s/.test(cleaned)
         ? cleaned
         : `- ${cleaned}`;
     })
     .join('\n');
 }
 
-function InsightHighlight({ title, detail, icon, tone = colors.primary }) {
-  return (
-    <View style={styles.highlightCard}>
-      <View style={[styles.highlightIcon, { backgroundColor: tone }]}>
-        <Ionicons name={icon} size={18} color="#ffffff" />
-      </View>
-      <View style={styles.highlightCopy}>
-        <Text style={styles.highlightTitle}>{title}</Text>
-        <Text style={styles.highlightDetail}>{detail}</Text>
-      </View>
-    </View>
-  );
-}
-
-function TrendBars({ data, t }) {
+function TrendBars({ data, period, t }) {
+  const expenseOnly = period === 'weekly';
   const chartRows = data.map((item) => ({
     ...item,
     income: Number(item.income || 0),
     expense: Number(item.expense || 0),
     net: Number(item.net ?? Number(item.income || 0) - Number(item.expense || 0)),
   }));
-  const maxValue = Math.max(0, ...chartRows.flatMap((item) => [item.income, item.expense]));
+  const maxValue = Math.max(
+    0,
+    ...chartRows.flatMap((item) => (expenseOnly ? [item.expense] : [item.income, item.expense]))
+  );
   const totals = chartRows.reduce(
     (acc, item) => ({
       income: acc.income + item.income,
@@ -246,20 +290,22 @@ function TrendBars({ data, t }) {
 
   return (
     <View style={styles.chartBlock}>
-      <View style={styles.chartSummaryRow}>
-        <View style={styles.chartSummaryItem}>
-          <Text style={styles.chartSummaryLabel}>{t('common.income')}</Text>
-          <Text style={styles.chartSummaryValue}>{formatCurrency(totals.income)}</Text>
+      {!expenseOnly ? (
+        <View style={styles.chartSummaryRow}>
+          <View style={styles.chartSummaryItem}>
+            <Text style={styles.chartSummaryLabel}>{t('common.income')}</Text>
+            <Text style={styles.chartSummaryValue}>{formatCurrency(totals.income)}</Text>
+          </View>
+          <View style={styles.chartSummaryItem}>
+            <Text style={styles.chartSummaryLabel}>{t('common.expense')}</Text>
+            <Text style={[styles.chartSummaryValue, styles.chartExpenseValue]}>{formatCurrency(totals.expense)}</Text>
+          </View>
+          <View style={styles.chartSummaryItem}>
+            <Text style={styles.chartSummaryLabel}>{t('reports.savings')}</Text>
+            <Text style={[styles.chartSummaryValue, totals.net < 0 && styles.chartExpenseValue]}>{formatCurrency(totals.net)}</Text>
+          </View>
         </View>
-        <View style={styles.chartSummaryItem}>
-          <Text style={styles.chartSummaryLabel}>{t('common.expense')}</Text>
-          <Text style={[styles.chartSummaryValue, styles.chartExpenseValue]}>{formatCurrency(totals.expense)}</Text>
-        </View>
-        <View style={styles.chartSummaryItem}>
-          <Text style={styles.chartSummaryLabel}>{t('reports.savings')}</Text>
-          <Text style={[styles.chartSummaryValue, totals.net < 0 && styles.chartExpenseValue]}>{formatCurrency(totals.net)}</Text>
-        </View>
-      </View>
+      ) : null}
 
       <View style={styles.chartPlotRow}>
         <View style={styles.chartAxis}>
@@ -272,14 +318,16 @@ function TrendBars({ data, t }) {
           {chartRows.map((item) => (
             <View key={item.key || item.label} style={styles.chartColumn}>
               <View style={styles.chartBars}>
-                <View style={styles.chartBarSlot}>
-                  <View
-                    style={[
-                      styles.chartBar,
-                      { height: getBarHeight(item.income, maxValue), backgroundColor: colors.primary },
-                    ]}
-                  />
-                </View>
+                {!expenseOnly ? (
+                  <View style={styles.chartBarSlot}>
+                    <View
+                      style={[
+                        styles.chartBar,
+                        { height: getBarHeight(item.income, maxValue), backgroundColor: colors.primary },
+                      ]}
+                    />
+                  </View>
+                ) : null}
                 <View style={styles.chartBarSlot}>
                   <View
                     style={[
@@ -300,10 +348,12 @@ function TrendBars({ data, t }) {
       </View>
 
       <View style={styles.chartHintRow}>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
-          <Text style={styles.legendText}>{t('common.income')}</Text>
-        </View>
+        {!expenseOnly ? (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
+            <Text style={styles.legendText}>{t('common.income')}</Text>
+          </View>
+        ) : null}
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
           <Text style={styles.legendText}>{t('common.expense')}</Text>
@@ -319,6 +369,7 @@ export default function ReportsScreen({ navigation }) {
   const {
     items,
     monthlySummary,
+    categoryStatus,
     savingsPrediction,
     topCategories,
     trendAnalysis,
@@ -336,11 +387,12 @@ export default function ReportsScreen({ navigation }) {
     { label: t('reports.laptopPreset'), value: '60000' },
   ];
   const chatPrompts = [
-    t('reports.chatPromptCutSpending'),
-    t('reports.chatPromptSafeSavings'),
-    t('reports.chatPromptWeeklyBudget'),
+    'Find my biggest money risks and give exact fixes.',
+    'How much can I safely save without hurting balance?',
+    'Make a 7-day spending plan from my real data.',
+    'Compare this month with previous months and explain what changed.',
   ];
-  const [period, setPeriod] = useState('monthly');
+  const [period, setPeriod] = useState('weekly');
   const [advisorInsights, setAdvisorInsights] = useState([]);
   const [costInput, setCostInput] = useState('');
   const [affordability, setAffordability] = useState(null);
@@ -348,6 +400,7 @@ export default function ReportsScreen({ navigation }) {
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState('');
   const [chatMessages, setChatMessages] = useState(() => [buildWelcomeChatMessage(t)]);
+  const [comparisonMonthKey, setComparisonMonthKey] = useState(null);
 
   const rangeItems = useMemo(() => filterByPeriod(items, period), [items, period]);
 
@@ -356,10 +409,11 @@ export default function ReportsScreen({ navigation }) {
       rangeItems.reduce(
         (acc, item) => {
           if (item.type === 'income') acc.income += Number(item.amount || 0);
-          else acc.expense += Number(item.amount || 0);
+          else if (!isGoalContribution(item)) acc.expense += Number(item.amount || 0);
+          acc.net = acc.income - acc.expense;
           return acc;
         },
-        { income: 0, expense: 0 }
+        { income: 0, expense: 0, net: 0 }
       ),
     [rangeItems]
   );
@@ -368,18 +422,47 @@ export default function ReportsScreen({ navigation }) {
     () => buildPeriodTrendData(rangeItems, period),
     [rangeItems, period]
   );
+  const comparisonMonths = useMemo(() => buildMonthComparisonRows(items), [items]);
+  const currentComparisonMonth = comparisonMonths[0] || { income: 0, expense: 0, savings: 0 };
+  const comparisonOptions = useMemo(() => comparisonMonths.slice(1), [comparisonMonths]);
+  const selectedComparisonMonth =
+    comparisonOptions.find((item) => item.month === comparisonMonthKey) || comparisonOptions[0] || null;
+  const comparisonMetrics = selectedComparisonMonth
+    ? [
+        {
+          key: 'income',
+          label: t('common.income'),
+          current: currentComparisonMonth.income,
+          compared: selectedComparisonMonth.income,
+          diff: currentComparisonMonth.income - selectedComparisonMonth.income,
+        },
+        {
+          key: 'expense',
+          label: t('common.expense'),
+          current: currentComparisonMonth.expense,
+          compared: selectedComparisonMonth.expense,
+          diff: currentComparisonMonth.expense - selectedComparisonMonth.expense,
+        },
+        {
+          key: 'savings',
+          label: t('reports.savings'),
+          current: currentComparisonMonth.savings,
+          compared: selectedComparisonMonth.savings,
+          diff: currentComparisonMonth.savings - selectedComparisonMonth.savings,
+        },
+      ]
+    : [];
 
-  const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
-  const previousMonth = monthlySummary[1] || { income: 0, expense: 0, net: 0 };
-  const totalSpend = Math.max(1, currentMonth.expense || periodSummary.expense || 0);
-  const savingsDeltaPercent = Math.round(getDeltaPercent(currentMonth.net, previousMonth.net));
-  const incomeDeltaPercent = Math.round(getDeltaPercent(currentMonth.income, previousMonth.income));
-  const expenseDeltaPercent = Math.round(getDeltaPercent(currentMonth.expense, previousMonth.expense));
+  useEffect(() => {
+    if (!comparisonOptions.length) {
+      setComparisonMonthKey(null);
+      return;
+    }
 
-  const keyInsight = useMemo(
-    () => getKeyInsight({ topCategories, currentMonth, previousMonth, t }),
-    [topCategories, currentMonth, previousMonth, t]
-  );
+    if (!comparisonOptions.some((item) => item.month === comparisonMonthKey)) {
+      setComparisonMonthKey(comparisonOptions[0].month);
+    }
+  }, [comparisonMonthKey, comparisonOptions]);
 
   useEffect(() => {
     getBudgetInsights({
@@ -387,6 +470,7 @@ export default function ReportsScreen({ navigation }) {
       monthlySummary,
       overspendAlerts,
       topCategories,
+      categoryStatus,
       budgetRecommendations,
       savingsOpportunity,
       anomalies,
@@ -394,9 +478,20 @@ export default function ReportsScreen({ navigation }) {
       goals,
       t,
     })
-      .then((nextInsights) => setAdvisorInsights(nextInsights.slice(0, 3)))
-      .catch(() => setAdvisorInsights([t('reports.advisorUnavailable')]));
-  }, [totals, monthlySummary, overspendAlerts, topCategories, budgetRecommendations, savingsOpportunity, anomalies, recurringTransactions, goals, t]);
+      .then((nextInsights) => setAdvisorInsights(nextInsights.slice(0, 6)))
+      .catch(() =>
+        setAdvisorInsights([
+          {
+            id: 'advisor-unavailable',
+            icon: 'alert-circle-outline',
+            tone: 'warning',
+            title: t('reports.advisorUnavailable'),
+            detail: 'The advisor could not prepare insights right now.',
+            action: 'Try again after data refreshes.',
+          },
+        ])
+      );
+  }, [totals, monthlySummary, overspendAlerts, topCategories, categoryStatus, budgetRecommendations, savingsOpportunity, anomalies, recurringTransactions, goals, t]);
 
   useEffect(() => {
     setChatMessages((previous) =>
@@ -416,13 +511,21 @@ export default function ReportsScreen({ navigation }) {
 
     if (presetValue) setCostInput(String(presetValue));
 
+    const buffer = Math.max(0, (monthlyIncome || 0) * 0.1);
     const result = await canIAffordThis({
       itemCost,
       monthlyIncome,
       fixedCosts,
       variableCosts,
     });
-    setAffordability(result);
+    setAffordability({
+      ...result,
+      itemCost,
+      monthlyIncome,
+      fixedCosts,
+      variableCosts,
+      buffer,
+    });
   };
 
   const canSendChat = chatInput.trim().length > 0 && !chatBusy;
@@ -452,6 +555,7 @@ export default function ReportsScreen({ navigation }) {
         financeContext: {
           totals,
           monthlySummary,
+          categoryStatus,
           topCategories,
           overspendAlerts,
           trendAnalysis,
@@ -461,6 +565,7 @@ export default function ReportsScreen({ navigation }) {
           recurringTransactions,
           anomalies,
           goals,
+          recentTransactions: items,
           languageCode: language,
           languageName: t(`profile.languageNames.${language}`),
         },
@@ -487,10 +592,7 @@ export default function ReportsScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>{t('reports.title')}</Text>
-          <Text style={styles.subtitle}>{t('reports.subtitle')}</Text>
         </View>
-
-        <InsightHighlight title={keyInsight.title} detail={keyInsight.detail} icon={keyInsight.icon} />
 
         <View style={styles.segmentRow}>
           {PERIODS.map((item) => (
@@ -504,13 +606,17 @@ export default function ReportsScreen({ navigation }) {
           ))}
         </View>
 
-        <SectionCard title={t('reports.incomeVsExpenseTitle')} subtitle={t('reports.incomeVsExpenseSubtitle', { period: t(`labels.periods.${period}`) })}>
+        <SectionCard
+          title={period === 'weekly' ? `${t('common.expense')} Trend` : t('reports.incomeVsExpenseTitle')}
+          subtitle={t('reports.incomeVsExpenseSubtitle', { period: t(`labels.periods.${period}`) })}
+        >
           <TrendBars
             t={t}
+            period={period}
             data={
               trendChartData.length
                 ? trendChartData
-                : [{ label: t('reports.now'), income: periodSummary.income, expense: periodSummary.expense }]
+                : [{ label: t('reports.now'), income: periodSummary.income, expense: periodSummary.expense, net: periodSummary.net }]
             }
           />
         </SectionCard>
@@ -520,7 +626,9 @@ export default function ReportsScreen({ navigation }) {
             <Text style={styles.empty}>{t('reports.noCategoryData')}</Text>
           ) : (
             topCategories.map((item, index) => {
-              const percent = Math.round((item.spent / totalSpend) * 100);
+              const categoryLabel = getCategoryLabel(item.name, t);
+              const hasBudget = Number(item.budget || 0) > 0;
+              const percent = hasBudget ? Math.round((Number(item.spent || 0) / Number(item.budget || 0)) * 100) : 0;
               return (
                 <Pressable
                   key={`${item.id || item.name}-${index}`}
@@ -528,11 +636,13 @@ export default function ReportsScreen({ navigation }) {
                   onPress={() => navigation.navigate('CategoryTransactions', { category: item.name })}
                 >
                   <View style={styles.categoryTopRow}>
-                    <Text style={styles.categoryName}>{getCategoryLabel(item.name, t)}</Text>
+                    <Text style={styles.categoryName}>{categoryLabel}</Text>
                     <Text style={styles.categoryAmount}>{formatCurrency(item.spent)}</Text>
                   </View>
                   <View style={styles.categoryMetaRow}>
-                    <Text style={styles.categoryPercent}>{t('reports.percentOfSpend', { percent })}</Text>
+                    <Text style={styles.categoryPercent}>
+                      {hasBudget ? t('reports.percentOfSpend', { percent, category: categoryLabel }) : t('generated.budget.noBudget')}
+                    </Text>
                     <Ionicons name="chevron-forward" size={16} color={colors.icon} />
                   </View>
                   <ProgressBar progress={Math.min(1, percent / 100)} color={colors.primary} height={8} />
@@ -542,63 +652,71 @@ export default function ReportsScreen({ navigation }) {
           )}
         </SectionCard>
 
-        <SectionCard title={t('reports.smartBudgetActionsTitle')} subtitle={t('reports.smartBudgetActionsSubtitle')}>
-          {budgetRecommendations.slice(0, 3).map((item) => (
-            <View key={item.id} style={styles.adviceRow}>
-              <Ionicons name="bulb-outline" size={14} color={colors.primary} />
-              <Text style={styles.adviceLine}>{getBudgetRecommendationText(item, t)}</Text>
-            </View>
-          ))}
-          {savingsOpportunity.slice(0, 2).map((item) => (
-            <View key={`${item.category}-saving`} style={styles.adviceRow}>
-              <Ionicons name="leaf-outline" size={14} color={colors.success} />
-              <Text style={styles.adviceLine}>{getSavingsOpportunityText(item, t)}</Text>
-            </View>
-          ))}
-          {recurringTransactions.slice(0, 2).map((item) => (
-            <View key={`${item.id}-recurring`} style={styles.adviceRow}>
-              <Ionicons name="repeat-outline" size={14} color={colors.warning} />
-              <Text style={styles.adviceLine}>{getRecurringTransactionText(item, t)}</Text>
-            </View>
-          ))}
-          {anomalies.slice(0, 2).map((item) => (
-            <View key={`${item.id}-anomaly`} style={styles.adviceRow}>
-              <Ionicons name="warning-outline" size={14} color={colors.danger} />
-              <Text style={styles.adviceLine}>{getAnomalyText(item, t)}</Text>
-            </View>
-          ))}
-          {goals.slice(0, 2).map((goal) => (
-            <View key={`${goal.id}-goal-advice`} style={styles.adviceRow}>
-              <Ionicons name="flag-outline" size={14} color={getFeasibilityColor(goal.feasibility)} />
-              <Text style={styles.adviceLine}>{getGoalAdviceText(goal, t)}</Text>
-            </View>
-          ))}
-        </SectionCard>
-
         <SectionCard title={t('reports.monthComparisonTitle')} subtitle={t('reports.monthComparisonSubtitle')}>
-          <View style={styles.compareMetric}>
-            <Text style={styles.compareLabel}>{t('common.income')}</Text>
-            <Text style={[styles.compareValue, { color: getComparisonTone(incomeDeltaPercent) }]}>
-              {incomeDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(incomeDeltaPercent)}%
-            </Text>
-          </View>
-          <View style={styles.compareMetric}>
-            <Text style={styles.compareLabel}>{t('common.expense')}</Text>
-            <Text
-              style={[
-                styles.compareValue,
-                { color: expenseDeltaPercent <= 0 ? colors.success : colors.warning },
-              ]}
-            >
-              {expenseDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(expenseDeltaPercent)}%
-            </Text>
-          </View>
-          <View style={styles.compareMetric}>
-            <Text style={styles.compareLabel}>{t('reports.savings')}</Text>
-            <Text style={[styles.compareValue, { color: getComparisonTone(savingsDeltaPercent) }]}>
-              {savingsDeltaPercent >= 0 ? t('reports.up') : t('reports.down')} {Math.abs(savingsDeltaPercent)}%
-            </Text>
-          </View>
+          {selectedComparisonMonth ? (
+            <>
+              <View style={styles.compareHeaderRow}>
+                <View>
+                  <Text style={styles.compareEyebrow}>This month</Text>
+                  <Text style={styles.compareMonthName}>{formatMonthLabel(currentComparisonMonth.month)}</Text>
+                </View>
+                <Ionicons name="swap-horizontal-outline" size={18} color={colors.icon} />
+                <View style={styles.compareHeaderRight}>
+                  <Text style={styles.compareEyebrow}>Compared with</Text>
+                  <Text style={styles.compareMonthName}>{formatMonthLabel(selectedComparisonMonth.month)}</Text>
+                </View>
+              </View>
+
+              <View style={styles.comparePickerBlock}>
+                <Text style={styles.compareLabel}>Quick compare</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.compareChipRow}>
+                  {comparisonOptions.map((item) => {
+                    const active = item.month === selectedComparisonMonth.month;
+                    return (
+                      <Pressable
+                        key={item.month}
+                        style={[styles.compareChip, active && styles.compareChipActive]}
+                        onPress={() => setComparisonMonthKey(item.month)}
+                      >
+                        <Text style={[styles.compareChipText, active && styles.compareChipTextActive]}>
+                          {formatMonthLabel(item.month)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              {comparisonMetrics.map((item) => (
+                <View key={item.key} style={styles.compareMetricCard}>
+                  <View style={styles.compareMetricTop}>
+                    <Text style={styles.compareMetricLabel}>{item.label}</Text>
+                    <Text style={[styles.compareDifference, { color: getAmountTone(item.key, item.diff) }]}>
+                      {getComparisonText(item.key, item.diff)}
+                    </Text>
+                  </View>
+                  <View style={styles.compareAmountRow}>
+                    <View style={styles.compareAmountBox}>
+                      <Text style={styles.compareAmountLabel}>Current</Text>
+                      <Text style={styles.compareAmountValue}>{formatCurrency(item.current)}</Text>
+                    </View>
+                    <View style={styles.compareAmountBox}>
+                      <Text style={styles.compareAmountLabel}>Selected</Text>
+                      <Text style={styles.compareAmountValue}>{formatCurrency(item.compared)}</Text>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </>
+          ) : (
+            <View style={styles.compareEmptyCard}>
+              <Ionicons name="calendar-outline" size={18} color={colors.icon} />
+              <Text style={styles.compareEmptyTitle}>No previous month data available</Text>
+              <Text style={styles.compareEmptyText}>
+                Add transactions for an earlier month to compare income, expenses, and savings.
+              </Text>
+            </View>
+          )}
         </SectionCard>
 
         <SectionCard title={t('reports.aiAdvisorTitle')} subtitle={t('reports.aiAdvisorSubtitle')}>
@@ -629,22 +747,70 @@ export default function ReportsScreen({ navigation }) {
           {affordability ? (
             <View style={styles.affordabilityBox}>
               <Text style={styles.affordabilityLabel}>{getAffordabilityLabel(affordability, t)}</Text>
-              <Text style={styles.affordabilityText}>{t('reports.disposable', { amount: formatCurrency(affordability.disposable) })}</Text>
+              <Text style={styles.affordabilityText}>{t('common.income')}: {formatCurrency(affordability.monthlyIncome)}</Text>
               <Text style={styles.affordabilityText}>
-                {t('reports.remainingAfterPurchase', { amount: formatCurrency(affordability.remainingAfterPurchase) })}
+                Expense this month: {formatCurrency(affordability.fixedCosts + affordability.variableCosts)}
+              </Text>
+              <Text style={styles.affordabilityText}>Remaining amount: {formatCurrency(affordability.disposable)}</Text>
+              <Text style={styles.affordabilityText}>
+                Remaining after purchase: {formatCurrency(affordability.remainingAfterPurchase)}
+              </Text>
+              <Text style={styles.affordabilityAction}>
+                {affordability.remainingAfterPurchase >= affordability.buffer
+                  ? `Looks safer: you still keep about ${formatCurrency(affordability.remainingAfterPurchase)} after purchase.`
+                  : affordability.canAfford
+                    ? `Risky: it leaves less than a 10% income buffer of ${formatCurrency(affordability.buffer)}.`
+                    : `Not recommended: this would create a shortfall of ${formatCurrency(Math.abs(affordability.remainingAfterPurchase))}.`}
               </Text>
             </View>
           ) : null}
 
-          {advisorInsights.map((line, index) => (
-            <View key={`advice-${index}`} style={styles.adviceRow}>
-              <Ionicons name="flash-outline" size={14} color={colors.primary} />
-              <Text style={styles.adviceLine}>{line}</Text>
-            </View>
-          ))}
+          {advisorInsights.map((item, index) => {
+            const card = typeof item === 'string'
+              ? { id: `advice-${index}`, icon: 'flash-outline', tone: 'primary', title: 'Advisor note', detail: item }
+              : item;
+            const toneColor = getAdvisorToneColor(card.tone);
+            return (
+              <View key={card.id || `advice-${index}`} style={styles.advisorCard}>
+                <View style={[styles.advisorIconWrap, { backgroundColor: `${toneColor}22` }]}>
+                  <Ionicons name={card.icon || 'flash-outline'} size={17} color={toneColor} />
+                </View>
+                <View style={styles.advisorCopy}>
+                  <View style={styles.advisorTitleRow}>
+                    <Text style={styles.advisorTitle}>{card.title}</Text>
+                    {card.severity && card.severity !== 'info' ? (
+                      <Text style={[styles.advisorSeverity, { color: toneColor }]}>{card.severity}</Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.advisorDetail}>{card.detail}</Text>
+                  {card.action ? <Text style={styles.advisorAction}>{card.action}</Text> : null}
+                </View>
+              </View>
+            );
+          })}
+          <View style={styles.advisorFooter}>
+            <Ionicons name="shield-checkmark-outline" size={14} color={colors.icon} />
+            <Text style={styles.advisorFooterText}>
+              Advisor uses your stored income, expenses, budgets, goals, recurring payments, and unusual spending signals.
+            </Text>
+          </View>
         </SectionCard>
 
         <SectionCard title={t('reports.aiChatTitle')} subtitle={t('reports.aiChatSubtitle')}>
+          <View style={styles.chatContextStrip}>
+            <View style={styles.chatContextItem}>
+              <Text style={styles.chatContextLabel}>Context</Text>
+              <Text style={styles.chatContextValue}>{monthlySummary.length} months</Text>
+            </View>
+            <View style={styles.chatContextItem}>
+              <Text style={styles.chatContextLabel}>Budgets</Text>
+              <Text style={styles.chatContextValue}>{categoryStatus.length}</Text>
+            </View>
+            <View style={styles.chatContextItem}>
+              <Text style={styles.chatContextLabel}>Goals</Text>
+              <Text style={styles.chatContextValue}>{goals.length}</Text>
+            </View>
+          </View>
           <View style={styles.quickPromptRow}>
             {chatPrompts.map((prompt) => (
               <Pressable
@@ -708,7 +874,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   content: {
     padding: spacing.md,
@@ -722,44 +888,6 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 24,
     fontFamily: 'Inter_700Bold',
-  },
-  subtitle: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontFamily: 'Inter_400Regular',
-  },
-  highlightCard: {
-    backgroundColor: colors.card,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-  },
-  highlightIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  highlightCopy: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  highlightTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    lineHeight: 22,
-    fontFamily: 'Inter_700Bold',
-  },
-  highlightDetail: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-    fontFamily: 'Inter_400Regular',
   },
   segmentRow: {
     flexDirection: 'row',
@@ -967,7 +1095,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
   },
-  compareMetric: {
+  compareHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  compareHeaderRight: {
+    alignItems: 'flex-end',
+    flex: 1,
+  },
+  compareEyebrow: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontFamily: 'Inter_500Medium',
+  },
+  compareMonthName: {
+    marginTop: 2,
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  comparePickerBlock: {
     gap: spacing.xs,
   },
   compareLabel: {
@@ -975,9 +1124,98 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
   },
-  compareValue: {
+  compareChipRow: {
+    gap: spacing.xs,
+    paddingRight: spacing.md,
+  },
+  compareChip: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 7,
+  },
+  compareChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
+  },
+  compareChipText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  compareChipTextActive: {
+    color: '#ffffff',
+  },
+  compareMetricCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  compareMetricTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  compareMetricLabel: {
+    color: colors.textPrimary,
     fontSize: 14,
     fontFamily: 'Inter_700Bold',
+  },
+  compareDifference: {
+    flexShrink: 1,
+    textAlign: 'right',
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+  },
+  compareAmountRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  compareAmountBox: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.card,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  compareAmountLabel: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontFamily: 'Inter_500Medium',
+  },
+  compareAmountValue: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+  },
+  compareEmptyCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    padding: spacing.md,
+    gap: spacing.xs,
+    alignItems: 'flex-start',
+  },
+  compareEmptyTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  compareEmptyText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: 'Inter_400Regular',
   },
   input: {
     borderWidth: 1,
@@ -1019,6 +1257,80 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'Inter_400Regular',
   },
+  affordabilityAction: {
+    marginTop: spacing.xs,
+    color: colors.textPrimary,
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  advisorCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    padding: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  advisorIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  advisorCopy: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  advisorTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  advisorTitle: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  advisorSeverity: {
+    fontSize: 10,
+    textTransform: 'uppercase',
+    fontFamily: 'Inter_700Bold',
+  },
+  advisorDetail: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: 'Inter_400Regular',
+  },
+  advisorAction: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  advisorFooter: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.card,
+    padding: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+  },
+  advisorFooterText: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
+    fontFamily: 'Inter_400Regular',
+  },
   adviceRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1051,6 +1363,30 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
+  },
+  chatContextStrip: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  chatContextItem: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    padding: spacing.sm,
+    gap: spacing.xs,
+  },
+  chatContextLabel: {
+    color: colors.textMuted,
+    fontSize: 10,
+    fontFamily: 'Inter_500Medium',
+  },
+  chatContextValue: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
   },
   chatContainer: {
     maxHeight: 260,

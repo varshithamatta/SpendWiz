@@ -54,6 +54,10 @@ function getTransactionMerchant(item) {
   return String(item.merchantName || item.note || item.category || '').trim();
 }
 
+function isGoalContribution(item) {
+  return item.source === 'goal-contribution';
+}
+
 function daysBetween(a, b) {
   return Math.abs(new Date(a) - new Date(b)) / (1000 * 60 * 60 * 24);
 }
@@ -84,11 +88,12 @@ export function calculateTotals(transactions) {
   return normalized.reduce(
     (acc, item) => {
       if (item.type === 'income') acc.totalIncome += item.amount;
+      else if (isGoalContribution(item)) acc.totalGoalSavings += item.amount;
       else acc.totalExpense += item.amount;
-      acc.balance = acc.totalIncome - acc.totalExpense;
+      acc.balance = acc.totalIncome - acc.totalExpense - acc.totalGoalSavings;
       return acc;
     },
-    { totalIncome: 0, totalExpense: 0, balance: 0 }
+    { totalIncome: 0, totalExpense: 0, totalGoalSavings: 0, balance: 0 }
   );
 }
 
@@ -101,10 +106,13 @@ export function buildMonthlySummary(transactions) {
     }
 
     if (item.type === 'income') acc[month].income += item.amount;
+    else if (isGoalContribution(item)) acc[month].goalSavings = (acc[month].goalSavings || 0) + item.amount;
     else acc[month].expense += item.amount;
 
-    const categoryKey = String(item.category || 'Uncategorized');
-    acc[month].categories[categoryKey] = (acc[month].categories[categoryKey] || 0) + item.amount;
+    if (!isGoalContribution(item)) {
+      const categoryKey = String(item.category || 'Uncategorized');
+      acc[month].categories[categoryKey] = (acc[month].categories[categoryKey] || 0) + item.amount;
+    }
     acc[month].net = acc[month].income - acc[month].expense;
     return acc;
   }, {});
@@ -116,7 +124,7 @@ export function calculateCategorySpending(transactions, categories) {
   const normalizedCategories = categories.map((item) => normalizeCategory(item));
   const expenseItems = transactions
     .map((item) => normalizeTransaction(item))
-    .filter((item) => item.type === 'expense');
+    .filter((item) => item.type === 'expense' && !isGoalContribution(item));
   const currentWindow = getMonthWindow();
   const previousWindow = getPreviousMonthWindow();
   const currentMonthExpenses = expenseItems.filter((item) => isWithinWindow(item.date, currentWindow));
@@ -303,7 +311,7 @@ export function buildBudgetSuggestions(transactions, categories, referenceDate =
 
   const recentExpenses = normalized.filter((item) => {
     const date = new Date(item.date);
-    return item.type === 'expense' && date >= thirtyDaysAgo && date <= referenceDate;
+    return item.type === 'expense' && !isGoalContribution(item) && date >= thirtyDaysAgo && date <= referenceDate;
   });
 
   const spentByCategory = recentExpenses.reduce((acc, item) => {
@@ -348,7 +356,7 @@ export function detectRecurringTransactions(transactions, referenceDate = new Da
   ninetyDaysAgo.setDate(referenceDate.getDate() - 90);
   const normalized = transactions
     .map((item) => normalizeTransaction(item))
-    .filter((item) => item.type === 'expense' && new Date(item.date) >= ninetyDaysAgo)
+    .filter((item) => item.type === 'expense' && !isGoalContribution(item) && new Date(item.date) >= ninetyDaysAgo)
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 
   const groups = normalized.reduce((acc, item) => {
@@ -389,7 +397,7 @@ export function detectAnomalies(transactions, referenceDate = new Date()) {
   ninetyDaysAgo.setDate(referenceDate.getDate() - 90);
   const normalized = transactions
     .map((item) => normalizeTransaction(item))
-    .filter((item) => item.type === 'expense' && new Date(item.date) >= ninetyDaysAgo)
+    .filter((item) => item.type === 'expense' && !isGoalContribution(item) && new Date(item.date) >= ninetyDaysAgo)
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 
   const byCategory = normalized.reduce((acc, item) => {
@@ -645,7 +653,7 @@ export function calculateConsistencyScore(transactions, referenceDate = new Date
 
   const recentExpenses = normalized.filter((item) => {
     const date = new Date(item.date);
-    return item.type === 'expense' && date >= ninetyDaysAgo && date <= referenceDate;
+    return item.type === 'expense' && !isGoalContribution(item) && date >= ninetyDaysAgo && date <= referenceDate;
   });
 
   if (recentExpenses.length === 0) return 50;
@@ -681,13 +689,15 @@ export function buildFinanceState({ transactions, categories, goals }) {
     isAnomaly: anomalyIds.has(item.id),
   }));
 
+  const analysisSmartTransactions = smartTransactions.filter((item) => !isGoalContribution(item));
+
   const totals = calculateTotals(smartTransactions);
-  const monthlySummary = buildMonthlySummary(smartTransactions);
-  const categoryStatus = calculateCategorySpending(smartTransactions, categories);
+  const monthlySummary = buildMonthlySummary(analysisSmartTransactions);
+  const categoryStatus = calculateCategorySpending(analysisSmartTransactions, categories);
   const overspendAlerts = detectOverspend(categoryStatus);
-  const savingsPrediction = calculateSavingsPrediction(smartTransactions);
+  const savingsPrediction = calculateSavingsPrediction(analysisSmartTransactions);
   const trendAnalysis = analyzeTrends(monthlySummary);
-  const budgetSuggestions = buildBudgetSuggestions(smartTransactions, categories);
+  const budgetSuggestions = buildBudgetSuggestions(analysisSmartTransactions, categories);
   const budgetRecommendations = buildBudgetRecommendations(categoryStatus, budgetSuggestions);
   const savingsOpportunity = buildSavingsOpportunity(categoryStatus);
   const smartGoals = buildSmartGoals(goals, smartTransactions, monthlySummary);
@@ -700,7 +710,7 @@ export function buildFinanceState({ transactions, categories, goals }) {
 
   const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
   const savingsRate = currentMonth.income > 0 ? currentMonth.net / currentMonth.income : 0;
-  const consistencyScore = calculateConsistencyScore(smartTransactions);
+  const consistencyScore = calculateConsistencyScore(analysisSmartTransactions);
 
   const userFinanceProfile = normalizeUserFinanceProfile({
     savingsRate,

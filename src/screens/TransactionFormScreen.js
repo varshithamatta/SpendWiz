@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Modal,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -16,10 +17,11 @@ import { createTransaction, editTransaction } from '../services/transactions';
 import { useAuth } from '../context/AuthContext';
 import { useTransactions } from './TransactionsProvider';
 import { colors, spacing } from '../theme/tokens';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatDate, formatMonthName } from '../utils/format';
 import { buildTransactionDate } from '../utils/transactionDates';
 import { useLanguage } from '../context/LanguageContext';
-import { getCategoryLabel } from '../utils/localization';
+import { getCategoryLabel, getLocaleTag } from '../utils/localization';
+import { screenTopPadding } from '../theme/layout';
 
 const KEYWORDS = {
   Food: ['food', 'meal', 'lunch', 'dinner', 'breakfast', 'coffee', 'swiggy', 'zomato', 'restaurant', 'grocery'],
@@ -75,6 +77,66 @@ function predictCategoryFromText(value, available) {
   return null;
 }
 
+function parseDateKey(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const parsed = new Date(year, month, day);
+
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return parsed;
+}
+
+function formatDateKey(dateValue) {
+  const parsed = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(parsed.getTime())) return '';
+
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function shiftMonth(dateValue, offset) {
+  return new Date(dateValue.getFullYear(), dateValue.getMonth() + offset, 1);
+}
+
+function shiftYear(dateValue, offset) {
+  return new Date(dateValue.getFullYear() + offset, dateValue.getMonth(), 1);
+}
+
+function getPickerMonth(dateKey) {
+  const parsed = parseDateKey(dateKey);
+  const today = new Date();
+  return parsed ? new Date(parsed.getFullYear(), parsed.getMonth(), 1) : new Date(today.getFullYear(), today.getMonth(), 1);
+}
+
+function isFutureDateKey(dateKey) {
+  const parsed = parseDateKey(dateKey);
+  if (!parsed) return false;
+
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return parsed > startOfToday;
+}
+
+function isFutureMonth(dateValue) {
+  const today = new Date();
+  return dateValue.getFullYear() > today.getFullYear()
+    || (dateValue.getFullYear() === today.getFullYear() && dateValue.getMonth() > today.getMonth());
+}
+
 function TypeButton({ value, active, onPress }) {
   return (
     <Pressable style={[styles.typeButton, active && styles.typeButtonActive]} onPress={onPress}>
@@ -88,9 +150,10 @@ export default function TransactionFormScreen({ navigation, route }) {
   const prefillType = route.params?.prefillType;
   const prefillCategory = route.params?.prefillCategory;
   const prefillAmount = route.params?.prefillAmount;
+  const prefillDate = route.params?.prefillDate;
   const { user } = useAuth();
   const { budgetCategories, categoryStatus } = useTransactions();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const [type, setType] = useState(editingItem?.type || prefillType || 'expense');
   const [amount, setAmount] = useState(
@@ -98,12 +161,14 @@ export default function TransactionFormScreen({ navigation, route }) {
   );
   const [category, setCategory] = useState(editingItem?.category || prefillCategory || '');
   const [merchantName, setMerchantName] = useState(editingItem?.merchantName || '');
-  const [date, setDate] = useState(editingItem?.date?.slice(0, 10) || new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(editingItem?.date?.slice(0, 10) || prefillDate || new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState(editingItem?.note || '');
   const [saving, setSaving] = useState(false);
   const [customCategories, setCustomCategories] = useState({ income: [], expense: [] });
   const [customInputVisible, setCustomInputVisible] = useState(false);
   const [customCategoryName, setCustomCategoryName] = useState('');
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [datePickerMonth, setDatePickerMonth] = useState(() => getPickerMonth(date));
 
   const expenseBudgetCategories = useMemo(
     () => budgetCategories.map((item) => item.name).filter(Boolean),
@@ -115,6 +180,50 @@ export default function TransactionFormScreen({ navigation, route }) {
     const dynamic = type === 'expense' ? expenseBudgetCategories : [];
     return mergeUniqueCategories(base, dynamic, customCategories[type] || []);
   }, [type, expenseBudgetCategories, customCategories]);
+  const localeTag = getLocaleTag(language);
+  const selectedDate = parseDateKey(date);
+  const todayDateKey = formatDateKey(new Date());
+  const nextPickerYear = shiftYear(datePickerMonth, 1);
+  const canGoNextYear = !isFutureMonth(nextPickerYear);
+  const weekdayLabels = useMemo(() => {
+    const baseSunday = new Date(2024, 0, 7);
+    return Array.from({ length: 7 }, (_, index) =>
+      new Date(baseSunday.getFullYear(), baseSunday.getMonth(), baseSunday.getDate() + index).toLocaleDateString(
+        localeTag,
+        { weekday: 'short' }
+      )
+    );
+  }, [localeTag]);
+  const monthLabels = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, index) =>
+        new Date(2024, index, 1).toLocaleDateString(localeTag, { month: 'short' })
+      ),
+    [localeTag]
+  );
+  const calendarDays = useMemo(() => {
+    const year = datePickerMonth.getFullYear();
+    const month = datePickerMonth.getMonth();
+    const firstDay = new Date(year, month, 1);
+    const leadingSlots = firstDay.getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells = Array.from({ length: leadingSlots }, (_, index) => ({
+      key: `empty-${index}`,
+      empty: true,
+    }));
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const cellDate = new Date(year, month, day);
+      cells.push({
+        key: formatDateKey(cellDate),
+        date: cellDate,
+        label: String(day),
+        empty: false,
+      });
+    }
+
+    return cells;
+  }, [datePickerMonth]);
 
   const selectedBudgetStatus = useMemo(
     () => categoryStatus.find((item) => item.budget > 0 && item.name.toLowerCase() === category.toLowerCase()),
@@ -209,6 +318,19 @@ export default function TransactionFormScreen({ navigation, route }) {
     applyPredictedCategory(`${merchantName} ${value}`);
   };
 
+  const openDatePicker = () => {
+    const pickerMonth = getPickerMonth(date);
+    setDatePickerMonth(isFutureMonth(pickerMonth) ? getPickerMonth(todayDateKey) : pickerMonth);
+    setDatePickerOpen(true);
+  };
+
+  const applyDate = (nextDate) => {
+    const nextDateKey = formatDateKey(nextDate);
+    if (isFutureDateKey(nextDateKey)) return;
+    setDate(nextDateKey);
+    setDatePickerOpen(false);
+  };
+
   const persistCustomCategories = async (nextCategories) => {
     if (!user?.uid) return;
     await AsyncStorage.setItem(
@@ -260,6 +382,11 @@ export default function TransactionFormScreen({ navigation, route }) {
       return;
     }
 
+    if (!selectedDate || isFutureDateKey(date)) {
+      Alert.alert(t('common.validation'), 'Future dates are disabled for income and expenses.');
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -295,7 +422,12 @@ export default function TransactionFormScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.headerRow}>
           <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
             <Ionicons name="arrow-back" size={20} color={colors.icon} />
@@ -319,7 +451,6 @@ export default function TransactionFormScreen({ navigation, route }) {
           keyboardType="decimal-pad"
           placeholder={t('transactionForm.amountPlaceholder')}
           style={styles.input}
-          autoFocus
         />
 
         <Text style={styles.label}>{t('transactionForm.merchant')}</Text>
@@ -365,7 +496,6 @@ export default function TransactionFormScreen({ navigation, route }) {
               style={styles.customCategoryInput}
               returnKeyType="done"
               onSubmitEditing={addCustomCategory}
-              autoFocus
             />
             <Pressable style={styles.customCategoryAction} onPress={addCustomCategory}>
               <Ionicons name="checkmark" size={18} color="#ffffff" />
@@ -411,12 +541,134 @@ export default function TransactionFormScreen({ navigation, route }) {
         />
 
         <Text style={styles.label}>{t('transactionForm.date')}</Text>
-        <TextInput value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" style={styles.input} />
+        <Pressable
+          style={({ pressed }) => [styles.dateInputButton, pressed && styles.dateInputButtonPressed]}
+          onPress={openDatePicker}
+        >
+          <Text style={selectedDate ? styles.dateInputValue : styles.dateInputPlaceholder}>
+            {selectedDate ? formatDate(selectedDate) : 'YYYY-MM-DD'}
+          </Text>
+          <Ionicons name="calendar-outline" size={18} color={colors.icon} />
+        </Pressable>
 
         <Pressable style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={submit} disabled={saving}>
           <Text style={styles.saveButtonText}>{saving ? t('common.saving') : t('common.save')}</Text>
         </Pressable>
       </ScrollView>
+
+      <Modal transparent visible={datePickerOpen} animationType="fade" onRequestClose={() => setDatePickerOpen(false)}>
+        <Pressable style={styles.calendarBackdrop} onPress={() => setDatePickerOpen(false)}>
+          <Pressable style={styles.calendarCard} onPress={() => {}}>
+            <View style={styles.calendarHeader}>
+              <Pressable
+                style={({ pressed }) => [styles.calendarNavButton, pressed && styles.calendarNavButtonPressed]}
+                onPress={() => setDatePickerMonth((prev) => shiftYear(prev, -1))}
+              >
+                <Ionicons name="chevron-back" size={18} color={colors.text} />
+              </Pressable>
+              <Text style={styles.calendarMonthTitle}>
+                {datePickerMonth.getFullYear()}
+              </Text>
+              <Pressable
+                disabled={!canGoNextYear}
+                style={({ pressed }) => [
+                  styles.calendarNavButton,
+                  !canGoNextYear && styles.calendarDisabledButton,
+                  pressed && canGoNextYear && styles.calendarNavButtonPressed,
+                ]}
+                onPress={() => setDatePickerMonth((prev) => shiftYear(prev, 1))}
+              >
+                <Ionicons name="chevron-forward" size={18} color={canGoNextYear ? colors.text : colors.textMuted} />
+              </Pressable>
+            </View>
+
+            <View style={styles.calendarMonthGrid}>
+              {monthLabels.map((label, index) => {
+                const active = index === datePickerMonth.getMonth();
+                const monthDisabled = isFutureMonth(new Date(datePickerMonth.getFullYear(), index, 1));
+                return (
+                  <Pressable
+                    key={`${label}-${index}`}
+                    disabled={monthDisabled}
+                    style={({ pressed }) => [
+                      styles.calendarMonthButton,
+                      active && styles.calendarMonthButtonActive,
+                      monthDisabled && styles.calendarDisabledButton,
+                      pressed && !monthDisabled && styles.calendarDayButtonPressed,
+                    ]}
+                    onPress={() => setDatePickerMonth((prev) => new Date(prev.getFullYear(), index, 1))}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarMonthText,
+                        active && styles.calendarMonthTextActive,
+                        monthDisabled && styles.calendarDisabledText,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.calendarWeekRow}>
+              {weekdayLabels.map((label) => (
+                <Text key={label} style={styles.calendarWeekday}>
+                  {label}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {calendarDays.map((item) => {
+                if (item.empty) {
+                  return <View key={item.key} style={styles.calendarEmptyCell} />;
+                }
+
+                const isSelected = item.key === date;
+                const isToday = item.key === todayDateKey;
+                const isFuture = isFutureDateKey(item.key);
+
+                return (
+                  <Pressable
+                    key={item.key}
+                    disabled={isFuture}
+                    style={({ pressed }) => [
+                      styles.calendarDayButton,
+                      isSelected && styles.calendarDayButtonActive,
+                      isToday && styles.calendarDayButtonToday,
+                      isFuture && styles.calendarDisabledButton,
+                      pressed && !isFuture && styles.calendarDayButtonPressed,
+                    ]}
+                    onPress={() => applyDate(item.date)}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarDayText,
+                        isSelected && styles.calendarDayTextActive,
+                        isToday && !isSelected && styles.calendarDayTextToday,
+                        isFuture && styles.calendarDisabledText,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.calendarActions}>
+              <Pressable style={styles.secondaryButton} onPress={() => applyDate(new Date())}>
+                <Text style={styles.secondaryButtonText}>{t('common.today')}</Text>
+              </Pressable>
+              <Pressable style={styles.secondaryButton} onPress={() => setDatePickerOpen(false)}>
+                <Text style={styles.secondaryButtonText}>{t('common.cancel')}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -425,7 +677,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   content: {
     padding: spacing.md,
@@ -504,6 +756,31 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     color: colors.text,
     fontFamily: 'Inter_500Medium',
+  },
+  dateInputButton: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    backgroundColor: colors.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  dateInputButtonPressed: {
+    borderColor: colors.primary,
+  },
+  dateInputValue: {
+    color: colors.text,
+    fontFamily: 'Inter_500Medium',
+    flex: 1,
+  },
+  dateInputPlaceholder: {
+    color: colors.textMuted,
+    fontFamily: 'Inter_500Medium',
+    flex: 1,
   },
   chips: {
     flexDirection: 'row',
@@ -625,5 +902,177 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 15,
     fontFamily: 'Inter_700Bold',
+  },
+  secondaryButton: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  secondaryButtonText: {
+    color: colors.text,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.md,
+  },
+  calendarCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 20,
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  calendarNavButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarNavButtonPressed: {
+    borderColor: colors.primary,
+  },
+  calendarDisabledButton: {
+    opacity: 0.42,
+  },
+  calendarDisabledText: {
+    color: colors.textMuted,
+  },
+  calendarMonthTitle: {
+    flex: 1,
+    color: colors.text,
+    textAlign: 'center',
+    fontSize: 16,
+    fontFamily: 'Inter_700Bold',
+  },
+  calendarYearRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  calendarYearButton: {
+    minHeight: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  calendarYearButtonText: {
+    color: colors.text,
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarYearText: {
+    color: colors.text,
+    fontSize: 15,
+    fontFamily: 'Inter_700Bold',
+  },
+  calendarMonthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  calendarMonthButton: {
+    width: '23.5%',
+    minHeight: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  calendarMonthButtonActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  calendarMonthText: {
+    color: colors.text,
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarMonthTextActive: {
+    color: '#ffffff',
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+  },
+  calendarWeekday: {
+    flex: 1,
+    textAlign: 'center',
+    color: colors.textMuted,
+    fontSize: 11,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  calendarEmptyCell: {
+    width: '13.2%',
+    aspectRatio: 1,
+  },
+  calendarDayButton: {
+    width: '13.2%',
+    aspectRatio: 1,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  calendarDayButtonActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  calendarDayButtonToday: {
+    borderColor: colors.primary,
+  },
+  calendarDayButtonPressed: {
+    opacity: 0.88,
+  },
+  calendarDayText: {
+    color: colors.text,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  calendarDayTextActive: {
+    color: '#ffffff',
+  },
+  calendarDayTextToday: {
+    color: colors.primary,
+  },
+  calendarActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
   },
 });

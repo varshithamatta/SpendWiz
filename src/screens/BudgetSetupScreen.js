@@ -20,6 +20,7 @@ import { useTransactions } from './TransactionsProvider';
 import { formatCurrency } from '../utils/format';
 import { validateBudgetPlan } from '../domain/logic/financeCalculations';
 import { colors, spacing } from '../theme/tokens';
+import { screenTopPadding } from '../theme/layout';
 import ProgressBar from '../components/ui/ProgressBar';
 import { useLanguage } from '../context/LanguageContext';
 import { getBudgetRecommendationText, getCategoryLabel } from '../utils/localization';
@@ -570,7 +571,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   header: {
     flexDirection: 'row',

@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   runTransaction,
@@ -20,6 +21,16 @@ const goalsRef = collection(db, 'goals');
 function getLinkedGoalContributionAmount(goalSnapshot) {
   const goalData = goalSnapshot.data() || {};
   return Math.max(0, Number(goalData.currentSaved ?? goalData.currentAmount ?? 0));
+}
+
+async function getAvailableBalance(userId) {
+  const snapshot = await getDocs(query(transactionsRef, where('userId', '==', userId)));
+
+  return snapshot.docs.reduce((balance, transactionDoc) => {
+    const item = transactionDoc.data() || {};
+    const amount = Math.max(0, Number(item.amount || 0));
+    return item.type === 'income' ? balance + amount : balance - amount;
+  }, 0);
 }
 
 export function subscribeTransactions(userId, onUpdate, onError) {
@@ -58,6 +69,17 @@ export async function editTransaction(userId, transactionId, payload) {
 
   const currentTransaction = snapshot.data();
   if (currentTransaction.source === 'goal-contribution' && currentTransaction.goalId) {
+    const nextAmount = Number(payload.amount);
+    if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+      throw new Error('Enter a valid amount.');
+    }
+
+    const availableBalance = await getAvailableBalance(userId);
+    const maxContributionAmount = availableBalance + Math.max(0, Number(currentTransaction.amount || 0));
+    if (nextAmount > maxContributionAmount) {
+      throw new Error('Not enough available balance to add this money to the goal.');
+    }
+
     return runTransaction(db, async (firestoreTransaction) => {
       const freshTransactionSnapshot = await firestoreTransaction.get(transactionDoc);
       if (!freshTransactionSnapshot.exists()) {
@@ -67,11 +89,6 @@ export async function editTransaction(userId, transactionId, payload) {
       const freshTransaction = freshTransactionSnapshot.data();
       if (freshTransaction.userId !== userId) {
         throw new Error('You can only edit your own transactions.');
-      }
-
-      const nextAmount = Number(payload.amount);
-      if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
-        throw new Error('Enter a valid amount.');
       }
 
       const goalDoc = doc(goalsRef, freshTransaction.goalId);

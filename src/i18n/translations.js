@@ -71,6 +71,7 @@ export const translations = {
       shopping: 'Shopping',
       noNote: 'No note',
       daysAgo: '{{count}} days ago',
+      addedToGoal: 'Added to {{name}}',
     },
     profile: {
       title: 'Profile',
@@ -107,7 +108,7 @@ export const translations = {
       goalName: 'Goal name',
       targetAmount: 'Target amount',
       savedAmount: 'Saved amount so far',
-      helperText: 'Saved amount increases only when you add money to this goal. Each contribution creates a Savings expense entry and reduces available balance.',
+      helperText: 'Saved amount increases only when you add money to this goal. Each contribution creates a Savings record and reduces available balance.',
       deadlinePlaceholder: 'Deadline YYYY-MM-DD',
       priorityPlaceholder: 'Priority 1-5',
       saveGoal: 'Save Goal',
@@ -125,7 +126,7 @@ export const translations = {
       nameRequired: 'Goal name is required.',
       targetRequired: 'Target amount must be greater than zero.',
       cannotReduce:
-        'Saved amount cannot be reduced from this form because goal contributions now create real expense entries.',
+        'Saved amount cannot be reduced from this form because goal contributions now create savings records.',
       saveFailed: 'Save failed',
       deleteGoal: 'Delete goal',
       removeGoal: 'Remove "{{name}}"?',
@@ -271,7 +272,7 @@ export const translations = {
       goalName: 'लक्ष्य का नाम',
       targetAmount: 'लक्ष्य राशि',
       savedAmount: 'अब तक बचाई गई राशि',
-      helperText: 'Saved amount तभी बढ़ेगा जब आप इस goal में money add करेंगे। हर contribution एक Savings expense entry बनाएगा और available balance कम करेगा।',
+      helperText: 'Saved amount तभी बढ़ेगा जब आप इस goal में money add करेंगे। हर contribution एक Savings record बनाएगा और available balance कम करेगा।',
       deadlinePlaceholder: 'अंतिम तिथि YYYY-MM-DD',
       priorityPlaceholder: 'प्राथमिकता 1-5',
       saveGoal: 'लक्ष्य सेव करें',
@@ -289,7 +290,7 @@ export const translations = {
       nameRequired: 'लक्ष्य का नाम आवश्यक है।',
       targetRequired: 'लक्ष्य राशि शून्य से अधिक होनी चाहिए।',
       cannotReduce:
-        'इस फ़ॉर्म से saved amount कम नहीं किया जा सकता क्योंकि goal contributions अब real expense entries बनाते हैं।',
+        'इस फ़ॉर्म से saved amount कम नहीं किया जा सकता क्योंकि goal contributions अब savings records बनाते हैं।',
       saveFailed: 'सेव विफल',
       deleteGoal: 'लक्ष्य हटाएं',
       removeGoal: '"{{name}}" हटाएं?',

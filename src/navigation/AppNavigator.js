@@ -21,6 +21,7 @@ import CategoryTransactionsScreen from '../screens/CategoryTransactionsScreen';
 import TransactionsScreen from '../screens/TransactionsScreen';
 import GoalsScreen from '../screens/GoalsScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
+import MonthlyOverviewScreen from '../screens/MonthlyOverviewScreen';
 import { TransactionsProvider } from '../screens/TransactionsProvider';
 import { NotificationsProvider } from '../context/NotificationsContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -51,10 +52,17 @@ function ProfileStackScreen() {
 function MainTabs({ navigation }) {
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState('Dashboard');
 
   return (
     <>
       <Tab.Navigator
+        screenListeners={{
+          state: (event) => {
+            const nextRoute = event.data.state.routes[event.data.state.index]?.name;
+            if (nextRoute) setActiveTab(nextRoute);
+          },
+        }}
         screenOptions={({ route }) => ({
           headerShown: false,
           tabBarShowLabel: true,
@@ -76,7 +84,6 @@ function MainTabs({ navigation }) {
               Dashboard: focused ? 'home' : 'home-outline',
               Categories: focused ? 'pricetags' : 'pricetags-outline',
               Analysis: focused ? 'bar-chart' : 'bar-chart-outline',
-              Profile: focused ? 'person' : 'person-outline',
             };
             return <Ionicons name={iconMap[route.name]} size={18} color={color} />;
           },
@@ -88,20 +95,21 @@ function MainTabs({ navigation }) {
         <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ tabBarLabel: t('tabs.home') }} />
         <Tab.Screen name="Categories" component={CategoriesScreen} options={{ tabBarLabel: t('tabs.budgets') }} />
         <Tab.Screen name="Analysis" component={ReportsScreen} options={{ tabBarLabel: t('tabs.analysis') }} />
-        <Tab.Screen name="Profile" component={ProfileStackScreen} options={{ tabBarLabel: t('tabs.profile') }} />
       </Tab.Navigator>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('tabs.add')}
-        onPress={() => navigation.navigate('TransactionForm')}
-        style={({ pressed }) => [
-          styles.fab,
-          { bottom: insets.bottom + 88 },
-          pressed && styles.fabPressed,
-        ]}
-      >
-        <Ionicons name="add" size={34} color="#ffffff" />
-      </Pressable>
+      {activeTab === 'Dashboard' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('tabs.add')}
+          onPress={() => navigation.navigate('TransactionForm')}
+          style={({ pressed }) => [
+            styles.fab,
+            { bottom: insets.bottom + 88 },
+            pressed && styles.fabPressed,
+          ]}
+        >
+          <Ionicons name="add" size={34} color="#ffffff" />
+        </Pressable>
+      ) : null}
     </>
   );
 }
@@ -175,6 +183,8 @@ export default function AppNavigator() {
               />
               <Stack.Screen name="Goals" component={GoalsScreen} options={{ headerShown: false }} />
               <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
+              <Stack.Screen name="MonthlyOverview" component={MonthlyOverviewScreen} options={{ headerShown: false }} />
+              <Stack.Screen name="Profile" component={ProfileStackScreen} options={{ headerShown: false }} />
             </>
           ) : (
             <>

@@ -1,5 +1,17 @@
-import { useMemo } from 'react';
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
@@ -9,6 +21,8 @@ import { useTransactions } from './TransactionsProvider';
 import { formatCurrency } from '../utils/format';
 import ProgressBar from '../components/ui/ProgressBar';
 import { spacing } from '../theme/tokens';
+import { screenTopPadding } from '../theme/layout';
+import { addGoalContribution } from '../services/goals';
 import {
   getAnomalyText,
   getBudgetRecommendationText,
@@ -42,6 +56,14 @@ const COLORS = {
   neutralBg: '#21304d',
 };
 
+const emptyContributionDraft = {
+  goalId: '',
+  goalName: '',
+  amount: '',
+  date: new Date().toISOString().slice(0, 10),
+  note: '',
+};
+
 export default function DashboardScreen() {
   const navigation = useNavigation();
   const { user } = useAuth();
@@ -50,7 +72,6 @@ export default function DashboardScreen() {
   const {
     totals,
     monthlySummary,
-    userFinanceProfile,
     goals,
     overspendAlerts,
     budgetRecommendations,
@@ -59,6 +80,9 @@ export default function DashboardScreen() {
     savingsPrediction,
     items,
   } = useTransactions();
+  const [contributionOpen, setContributionOpen] = useState(false);
+  const [contributionDraft, setContributionDraft] = useState(emptyContributionDraft);
+  const [contributing, setContributing] = useState(false);
 
   const currentMonth = monthlySummary[0] || { income: 0, expense: 0, net: 0 };
   const activeGoal = goals[0] || null;
@@ -67,7 +91,6 @@ export default function DashboardScreen() {
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? t('dashboard.goodMorning') : hour < 18 ? t('dashboard.goodAfternoon') : t('dashboard.goodEvening');
-  const savingsRatePercent = Math.max(0, Math.round((userFinanceProfile.savingsRate || 0) * 100));
 
   const smartInsight = useMemo(() => {
     if (anomalies.length) {
@@ -109,13 +132,58 @@ export default function DashboardScreen() {
   const activeGoalPercent = Math.max(0, Math.round(activeGoalProgress * 100));
   const remainingGoalAmount = activeGoal?.remaining ?? Math.max(0, (activeGoal?.targetAmount || 0) - (activeGoal?.currentAmount || 0));
 
+  const openContribution = (goal) => {
+    setContributionDraft({
+      goalId: goal.id,
+      goalName: goal.title || goal.name,
+      amount: '',
+      date: new Date().toISOString().slice(0, 10),
+      note: '',
+    });
+    setContributionOpen(true);
+  };
+
+  const onSaveContribution = async () => {
+    if (!user?.uid) return;
+
+    const amount = Number(contributionDraft.amount || 0);
+    if (amount <= 0) {
+      Alert.alert(t('goals.validationTitle'), t('goals.contributionRequired'));
+      return;
+    }
+
+    setContributing(true);
+    try {
+      await addGoalContribution(user.uid, contributionDraft.goalId, {
+        amount,
+        date: contributionDraft.date,
+        note: contributionDraft.note,
+      });
+      setContributionOpen(false);
+      setContributionDraft(emptyContributionDraft);
+      Alert.alert(t('goals.contributionSaved'), t('goals.contributionSavedMessage', { name: contributionDraft.goalName }));
+    } catch (error) {
+      Alert.alert(t('goals.contributionFailed'), error.message);
+    } finally {
+      setContributing(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.topHeader}>
-          <View style={styles.headerCopy}>
-            <Text style={styles.greetingText}>{greeting}</Text>
-            <Text style={styles.nameText}>{firstName}</Text>
+          <View style={styles.profileHeaderGroup}>
+            <Pressable
+              style={({ pressed }) => [styles.profileBox, pressed && styles.profileBoxPressed]}
+              onPress={() => navigation.navigate('Profile')}
+            >
+              <Ionicons name="person-outline" size={22} color={COLORS.primary} />
+            </Pressable>
+            <View style={styles.headerCopy}>
+              <Text style={styles.greetingText}>{greeting}</Text>
+              <Text style={styles.nameText}>{firstName}</Text>
+            </View>
           </View>
           <Pressable onPress={() => navigation.navigate('Notifications')} style={styles.headerIconWrap}>
             <Ionicons name="notifications-outline" size={22} color={COLORS.icon} />
@@ -123,36 +191,36 @@ export default function DashboardScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.mainCard}>
+        <Pressable
+          style={({ pressed }) => [styles.mainCard, pressed && styles.mainCardPressed]}
+          onPress={() => navigation.navigate('MonthlyOverview')}
+        >
           <Text style={styles.balanceLabel}>{t('dashboard.totalBalance')}</Text>
-          <Text style={styles.balanceValue}>{formatCurrency(totals.balance)}</Text>
+          <View style={styles.balanceTitleRow}>
+            <Text style={styles.balanceValue}>{formatCurrency(totals.balance)}</Text>
+            <Ionicons name="chevron-forward" size={20} color={COLORS.icon} />
+          </View>
           <View style={styles.metricRow}>
             <View style={styles.metricCol}>
               <View style={styles.metricLabelRow}>
-                <View style={[styles.dot, styles.incomeDot]} />
-                <Text style={styles.metricLabel}>{t('dashboard.incomeThisMonth')}</Text>
+                <View style={[styles.metricIconBox, styles.incomeIconBox]}>
+                  <Ionicons name="trending-up-outline" size={13} color={COLORS.success} />
+                </View>
+                <Text style={styles.metricLabel}>{t('dashboard.income')}</Text>
               </View>
-              <Text style={styles.metricValue}>{formatCurrency(currentMonth.income)}</Text>
+              <Text style={styles.metricValue}>{formatCurrency(totals.totalIncome)}</Text>
             </View>
             <View style={styles.metricCol}>
               <View style={styles.metricLabelRow}>
-                <View style={[styles.dot, styles.expenseDot]} />
-                <Text style={styles.metricLabel}>{t('dashboard.expenseThisMonth')}</Text>
+                <View style={[styles.metricIconBox, styles.expenseIconBox]}>
+                  <Ionicons name="receipt-outline" size={13} color={COLORS.danger} />
+                </View>
+                <Text style={styles.metricLabel}>{t('dashboard.expense')}</Text>
               </View>
-              <Text style={styles.metricValue}>{formatCurrency(currentMonth.expense)}</Text>
+              <Text style={styles.metricValue}>{formatCurrency(totals.totalExpense)}</Text>
             </View>
           </View>
-          <View style={styles.cardDivider} />
-          <View style={styles.savingsRow}>
-            <Text style={styles.savingsLabel}>{t('dashboard.savingsRate')}</Text>
-            <View style={styles.savingsRight}>
-              <Ionicons name="trending-up-outline" size={14} color={COLORS.primary} />
-              <Text style={[styles.savingsRateText, savingsRatePercent > 0 ? styles.positiveValue : styles.neutralValue]}>
-                {savingsRatePercent}%
-              </Text>
-            </View>
-          </View>
-        </View>
+        </Pressable>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>{t('dashboard.activeGoal')}</Text>
@@ -176,6 +244,15 @@ export default function DashboardScreen() {
               <View style={styles.goalStatsRow}>
                 <Text style={styles.goalStatText}>{t('dashboard.saved', { amount: formatCurrency(activeGoal.currentSaved ?? activeGoal.currentAmount) })}</Text>
                 <Text style={styles.goalStatText}>{t('dashboard.toGo', { amount: formatCurrency(remainingGoalAmount) })}</Text>
+              </View>
+              <View style={styles.goalActions}>
+                <Pressable
+                  style={({ pressed }) => [styles.goalAddMoneyButton, pressed && styles.primaryButtonPressed]}
+                  onPress={() => openContribution(activeGoal)}
+                >
+                  <Ionicons name="add-outline" size={16} color={COLORS.textPrimary} />
+                  <Text style={styles.goalAddMoneyText}>{t('goals.addMoney')}</Text>
+                </Pressable>
               </View>
             </>
           ) : (
@@ -207,6 +284,7 @@ export default function DashboardScreen() {
           {recentTransactions.length ? (
             recentTransactions.map((item) => {
               const isIncome = item.type === 'income';
+              const isGoalContribution = item.source === 'goal-contribution';
               const visual = getTransactionVisual(item.category, isIncome, t);
               return (
                 <View key={item.id} style={styles.transactionCard}>
@@ -215,18 +293,20 @@ export default function DashboardScreen() {
                       <Ionicons name={visual.icon} size={16} color={visual.iconColor} />
                     </View>
                     <View>
-                      <Text style={styles.transactionTitle}>{item.merchantName || getCategoryLabel(item.category, t)}</Text>
+                      <Text style={styles.transactionTitle}>
+                        {isGoalContribution ? formatCurrency(item.amount) : item.merchantName || getCategoryLabel(item.category, t)}
+                      </Text>
                       <Text style={styles.transactionSubtitle}>
-                        {getCategoryLabel(item.category, t)}
-                        {item.isRecurring ? ` | ${t('transactions.recurring')}` : ''}
-                        {item.isAnomaly ? ` | ${t('transactions.unusual')}` : ''}
+                        {isGoalContribution
+                          ? t('dashboard.addedToGoal', { name: item.merchantName || item.note || t('goals.title') })
+                          : `${getCategoryLabel(item.category, t)}${item.isRecurring ? ` | ${t('transactions.recurring')}` : ''}${item.isAnomaly ? ` | ${t('transactions.unusual')}` : ''}`}
                       </Text>
                     </View>
                   </View>
                   <View style={styles.transactionRight}>
-                    <Text style={[styles.transactionAmount, isIncome && styles.incomeAmount]}>
-                      {isIncome ? '+' : '-'}
-                      {formatCurrency(item.amount)}
+                    <Text style={[styles.transactionAmount, isIncome && styles.incomeAmount, isGoalContribution && styles.goalContributionAmount]}>
+                      {isIncome ? '+' : isGoalContribution ? '' : '-'}
+                      {isGoalContribution ? t('reports.savings') : formatCurrency(item.amount)}
                     </Text>
                     <Text style={styles.transactionTime}>{getRelativeDateLabel(item.date, t)}</Text>
                   </View>
@@ -243,6 +323,66 @@ export default function DashboardScreen() {
           )}
         </View>
       </ScrollView>
+
+      <Modal
+        transparent
+        visible={contributionOpen}
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setContributionOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.keyboardAvoidingView}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalBackdrop}>
+            <ScrollView
+              style={styles.modalCard}
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+            >
+            <Text style={styles.modalTitle}>{t('goals.addMoney')}</Text>
+            <Text style={styles.modalSubtitle}>{contributionDraft.goalName}</Text>
+
+            <TextInput
+              value={contributionDraft.amount}
+              onChangeText={(value) => setContributionDraft((prev) => ({ ...prev, amount: value.replace(/[^0-9.]/g, '') }))}
+              style={styles.input}
+              placeholder={t('goals.contributionAmount')}
+              placeholderTextColor={COLORS.textMuted}
+              keyboardType="decimal-pad"
+            />
+            <TextInput
+              value={contributionDraft.date}
+              onChangeText={(value) => setContributionDraft((prev) => ({ ...prev, date: value }))}
+              style={styles.input}
+              placeholder={t('goals.contributionDate')}
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <TextInput
+              value={contributionDraft.note}
+              onChangeText={(value) => setContributionDraft((prev) => ({ ...prev, note: value }))}
+              style={styles.input}
+              placeholder={t('goals.contributionNote')}
+              placeholderTextColor={COLORS.textMuted}
+            />
+
+            <View style={styles.modalActions}>
+              <Pressable style={styles.secondaryModalButton} onPress={() => setContributionOpen(false)}>
+                <Text style={styles.secondaryModalButtonText}>{t('common.cancel')}</Text>
+              </Pressable>
+              <Pressable style={styles.primaryModalButton} onPress={onSaveContribution} disabled={contributing}>
+                <Text style={styles.primaryModalButtonText}>
+                  {contributing ? t('goals.saving') : t('goals.saveContribution')}
+                </Text>
+              </Pressable>
+            </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -292,7 +432,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   content: {
     paddingHorizontal: spacing.md,
@@ -309,6 +449,27 @@ const styles = StyleSheet.create({
   },
   headerCopy: {
     gap: 4,
+    flex: 1,
+  },
+  profileHeaderGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingRight: spacing.sm,
+  },
+  profileBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileBoxPressed: {
+    opacity: 0.86,
   },
   headerIconWrap: {
     width: 42,
@@ -354,6 +515,16 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 8,
   },
+  mainCardPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.995 }],
+  },
+  balanceTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
   metricRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -368,16 +539,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  metricIconBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  incomeDot: {
-    backgroundColor: COLORS.success,
+  incomeIconBox: {
+    backgroundColor: 'rgba(34, 197, 94, 0.14)',
   },
-  expenseDot: {
-    backgroundColor: COLORS.danger,
+  expenseIconBox: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
   },
   metricLabel: {
     color: COLORS.textSecondary,
@@ -388,35 +561,6 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontSize: 20,
     fontFamily: 'Inter_400Regular',
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: COLORS.border,
-  },
-  savingsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  savingsLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontFamily: 'Inter_500Medium',
-  },
-  savingsRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  savingsRateText: {
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  positiveValue: {
-    color: COLORS.success,
-  },
-  neutralValue: {
-    color: COLORS.textPrimary,
   },
   sectionHeader: {
     marginTop: 4,
@@ -480,6 +624,25 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 13,
     fontFamily: 'Inter_500Medium',
+  },
+  goalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  goalAddMoneyButton: {
+    minHeight: 40,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  goalAddMoneyText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
   },
   goalButton: {
     alignSelf: 'flex-start',
@@ -572,6 +735,9 @@ const styles = StyleSheet.create({
   incomeAmount: {
     color: COLORS.success,
   },
+  goalContributionAmount: {
+    color: COLORS.primary,
+  },
   transactionTime: {
     color: COLORS.textMuted,
     fontSize: 12,
@@ -583,8 +749,81 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_500Medium',
   },
   balanceValue: {
+    flex: 1,
     color: COLORS.textPrimary,
     fontSize: 35,
     fontFamily: 'Inter_400Regular',
+  },
+  keyboardAvoidingView: {
+    flex: 1,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: COLORS.card,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: spacing.md,
+    gap: spacing.sm,
+    maxHeight: '88%',
+  },
+  modalScrollContent: {
+    gap: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
+  modalTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 18,
+    fontFamily: 'Inter_700Bold',
+  },
+  modalSubtitle: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontFamily: 'Inter_500Medium',
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    color: COLORS.textPrimary,
+    fontFamily: 'Inter_500Medium',
+    backgroundColor: COLORS.surface,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  primaryModalButton: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  primaryModalButtonText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  secondaryModalButton: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  secondaryModalButtonText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
   },
 });

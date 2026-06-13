@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../config/firebase';
 
@@ -24,7 +25,15 @@ export function AuthProvider({ children }) {
     () => ({
       user,
       loading,
-      logout: () => signOut(auth),
+      logout: async () => {
+        await signOut(auth);
+        try {
+          await GoogleSignin.signOut();
+          await GoogleSignin.revokeAccess();
+        } catch (_error) {
+          // Firebase logout succeeded; ignore Google cache cleanup failures.
+        }
+      },
     }),
     [user, loading]
   );

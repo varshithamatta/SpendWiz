@@ -11,6 +11,7 @@ import {
   getCategoryLabel,
   getOverspendAlertText,
 } from '../utils/localization';
+import { screenTopPadding } from '../theme/layout';
 
 function getStatusColor(status) {
   if (status === 'danger') return colors.danger;
@@ -159,7 +160,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   header: {
     paddingHorizontal: spacing.md,

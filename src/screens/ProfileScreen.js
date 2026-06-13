@@ -1,15 +1,14 @@
 import { Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { useTransactions } from './TransactionsProvider';
 import { colors, spacing } from '../theme/tokens';
 import { useLanguage } from '../context/LanguageContext';
+import { screenTopPadding } from '../theme/layout';
 
 const LANGUAGE_OPTIONS = ['en', 'hi', 'te', 'ta', 'kn'];
 
 export default function ProfileScreen({ navigation }) {
   const { user, logout } = useAuth();
-  const { userFinanceProfile } = useTransactions();
   const { t, setLanguage } = useLanguage();
 
   const actions = [
@@ -72,15 +71,6 @@ export default function ProfileScreen({ navigation }) {
           <Text style={styles.subtitle}>{user?.displayName || t('common.user')}</Text>
         </View>
 
-        <View style={styles.scoreCard}>
-          <Text style={styles.scoreLabel}>{t('profile.savingsRate')}</Text>
-          <Text style={styles.scoreValue}>{Math.round((userFinanceProfile.savingsRate || 0) * 100)}%</Text>
-          <Text style={styles.scoreMeta}>
-            {t('profile.consistencyScore', { score: userFinanceProfile.consistencyScore })}
-          </Text>
-          <Text style={styles.scoreMeta}>{t('profile.overspendCount', { count: userFinanceProfile.overspendCount })}</Text>
-        </View>
-
         <View style={styles.actions}>
           {actions.map((item) => (
             <Pressable key={item.id} style={styles.actionRow} onPress={() => onAction(item.id)}>
@@ -101,7 +91,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    paddingTop: 5,
+    paddingTop: screenTopPadding,
   },
   content: {
     padding: spacing.md,
@@ -120,29 +110,6 @@ const styles = StyleSheet.create({
     color: colors.subtext,
     fontSize: 15,
     fontFamily: 'Inter_500Medium',
-  },
-  scoreCard: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 14,
-    backgroundColor: colors.card,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  scoreLabel: {
-    color: colors.subtext,
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
-  },
-  scoreValue: {
-    color: colors.text,
-    fontSize: 26,
-    fontFamily: 'Inter_700Bold',
-  },
-  scoreMeta: {
-    color: colors.subtext,
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
   },
   actions: {
     borderWidth: 1,
