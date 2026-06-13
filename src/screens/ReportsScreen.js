@@ -15,27 +15,19 @@ import {
 import { getAffordabilityLabel } from '../utils/reportHelpers';
 import { screenTopPadding } from '../theme/layout';
 
-const PERIODS = ['weekly', 'monthly', 'yearly'];
+const PERIODS = ['monthly', 'yearly'];
 
 function buildWelcomeChatMessage(t) {
   return {
     id: 'assistant-welcome',
     role: 'assistant',
-    text: `${t('reports.chatWelcomeBudget')}\n${t('reports.chatWelcomeGoals')}\n${t('reports.chatWelcomeWeekly')}`,
+    text: `${t('reports.chatWelcomeBudget')}\n${t('reports.chatWelcomeGoals')}`,
   };
 }
 
 function filterByPeriod(items, period) {
   const now = new Date();
   const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-  if (period === 'weekly') {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
-    return items.filter((item) => {
-      const d = new Date(item.date);
-      return d >= start && d <= endOfToday;
-    });
-  }
 
   if (period === 'yearly') {
     const start = new Date(now.getFullYear(), 0, 1);
@@ -50,10 +42,6 @@ function filterByPeriod(items, period) {
     const d = new Date(item.date);
     return d >= start && d <= endOfToday;
   });
-}
-
-function toLocalDateKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function formatCompactCurrency(value) {
@@ -89,33 +77,6 @@ function buildPeriodTrendData(items, period, referenceDate = new Date()) {
       date: new Date(item.date),
     }))
     .filter((item) => !Number.isNaN(item.date.getTime()));
-
-  if (period === 'weekly') {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
-    const buckets = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
-      const key = toLocalDateKey(date);
-      return {
-        key,
-        label: date.toLocaleDateString('en-US', { weekday: 'short' }),
-        income: 0,
-        expense: 0,
-        net: 0,
-      };
-    });
-
-    const bucketMap = new Map(buckets.map((bucket) => [bucket.key, bucket]));
-    normalizedItems.forEach((item) => {
-      const key = toLocalDateKey(item.date);
-      const bucket = bucketMap.get(key);
-      if (!bucket) return;
-      if (item.type === 'income') bucket.income += item.amount;
-      else if (!isGoalContribution(item)) bucket.expense += item.amount;
-      bucket.net = bucket.income - bucket.expense;
-    });
-
-    return buckets;
-  }
 
   if (period === 'yearly') {
     const currentYear = now.getFullYear();
@@ -268,7 +229,6 @@ function normalizeChatReply(text) {
 }
 
 function TrendBars({ data, period, t }) {
-  const expenseOnly = period === 'weekly';
   const chartRows = data.map((item) => ({
     ...item,
     income: Number(item.income || 0),
@@ -277,7 +237,7 @@ function TrendBars({ data, period, t }) {
   }));
   const maxValue = Math.max(
     0,
-    ...chartRows.flatMap((item) => (expenseOnly ? [item.expense] : [item.income, item.expense]))
+    ...chartRows.flatMap((item) => [item.income, item.expense])
   );
   const totals = chartRows.reduce(
     (acc, item) => ({
@@ -290,22 +250,20 @@ function TrendBars({ data, period, t }) {
 
   return (
     <View style={styles.chartBlock}>
-      {!expenseOnly ? (
-        <View style={styles.chartSummaryRow}>
-          <View style={styles.chartSummaryItem}>
-            <Text style={styles.chartSummaryLabel}>{t('common.income')}</Text>
-            <Text style={styles.chartSummaryValue}>{formatCurrency(totals.income)}</Text>
-          </View>
-          <View style={styles.chartSummaryItem}>
-            <Text style={styles.chartSummaryLabel}>{t('common.expense')}</Text>
-            <Text style={[styles.chartSummaryValue, styles.chartExpenseValue]}>{formatCurrency(totals.expense)}</Text>
-          </View>
-          <View style={styles.chartSummaryItem}>
-            <Text style={styles.chartSummaryLabel}>{t('reports.savings')}</Text>
-            <Text style={[styles.chartSummaryValue, totals.net < 0 && styles.chartExpenseValue]}>{formatCurrency(totals.net)}</Text>
-          </View>
+      <View style={styles.chartSummaryRow}>
+        <View style={styles.chartSummaryItem}>
+          <Text style={styles.chartSummaryLabel}>{t('common.income')}</Text>
+          <Text style={styles.chartSummaryValue}>{formatCurrency(totals.income)}</Text>
         </View>
-      ) : null}
+        <View style={styles.chartSummaryItem}>
+          <Text style={styles.chartSummaryLabel}>{t('common.expense')}</Text>
+          <Text style={[styles.chartSummaryValue, styles.chartExpenseValue]}>{formatCurrency(totals.expense)}</Text>
+        </View>
+        <View style={styles.chartSummaryItem}>
+          <Text style={styles.chartSummaryLabel}>{t('reports.savings')}</Text>
+          <Text style={[styles.chartSummaryValue, totals.net < 0 && styles.chartExpenseValue]}>{formatCurrency(totals.net)}</Text>
+        </View>
+      </View>
 
       <View style={styles.chartPlotRow}>
         <View style={styles.chartAxis}>
@@ -318,16 +276,14 @@ function TrendBars({ data, period, t }) {
           {chartRows.map((item) => (
             <View key={item.key || item.label} style={styles.chartColumn}>
               <View style={styles.chartBars}>
-                {!expenseOnly ? (
-                  <View style={styles.chartBarSlot}>
-                    <View
-                      style={[
-                        styles.chartBar,
-                        { height: getBarHeight(item.income, maxValue), backgroundColor: colors.primary },
-                      ]}
-                    />
-                  </View>
-                ) : null}
+                <View style={styles.chartBarSlot}>
+                  <View
+                    style={[
+                      styles.chartBar,
+                      { height: getBarHeight(item.income, maxValue), backgroundColor: colors.primary },
+                    ]}
+                  />
+                </View>
                 <View style={styles.chartBarSlot}>
                   <View
                     style={[
@@ -348,12 +304,10 @@ function TrendBars({ data, period, t }) {
       </View>
 
       <View style={styles.chartHintRow}>
-        {!expenseOnly ? (
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
-            <Text style={styles.legendText}>{t('common.income')}</Text>
-          </View>
-        ) : null}
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
+          <Text style={styles.legendText}>{t('common.income')}</Text>
+        </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: colors.danger }]} />
           <Text style={styles.legendText}>{t('common.expense')}</Text>
@@ -389,10 +343,10 @@ export default function ReportsScreen({ navigation }) {
   const chatPrompts = [
     'Find my biggest money risks and give exact fixes.',
     'How much can I safely save without hurting balance?',
-    'Make a 7-day spending plan from my real data.',
+    'Make a monthly spending plan from my real data.',
     'Compare this month with previous months and explain what changed.',
   ];
-  const [period, setPeriod] = useState('weekly');
+  const [period, setPeriod] = useState('monthly');
   const [advisorInsights, setAdvisorInsights] = useState([]);
   const [costInput, setCostInput] = useState('');
   const [affordability, setAffordability] = useState(null);
@@ -607,7 +561,7 @@ export default function ReportsScreen({ navigation }) {
         </View>
 
         <SectionCard
-          title={period === 'weekly' ? `${t('common.expense')} Trend` : t('reports.incomeVsExpenseTitle')}
+          title={t('reports.incomeVsExpenseTitle')}
           subtitle={t('reports.incomeVsExpenseSubtitle', { period: t(`labels.periods.${period}`) })}
         >
           <TrendBars

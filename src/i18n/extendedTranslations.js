@@ -131,7 +131,7 @@ export const extendedTranslations = {
       balancedShare: '{{percent}}% balanced share',
     },
     categories: {
-      title: 'Category Budgets',
+      title: 'Monthly Budgets',
       subtitle: 'Budget, spent, remaining, and rollover in one view.',
       alertTitle: 'Overspending Alerts',
       emptyTitle: 'Take Control of Your Spending',

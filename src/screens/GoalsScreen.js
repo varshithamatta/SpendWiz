@@ -310,7 +310,7 @@ export default function GoalsScreen({ navigation }) {
               const progress = goal.progress ?? (goal.targetAmount > 0 ? Math.min(1, goal.currentSaved / goal.targetAmount) : 0);
               const safeKey = goal.id || `${goal.name || 'goal'}-${goal.deadline || 'no-deadline'}-${goal.targetAmount || 0}-${index}`;
               return (
-                <Pressable key={safeKey} style={styles.goalCard} onPress={() => openEdit(goal)} onLongPress={() => onDelete(goal)}>
+                <Pressable key={safeKey} style={styles.goalCard} onPress={() => openEdit(goal)}>
                   <View style={styles.goalHeader}>
                     <View style={styles.goalTitleWrap}>
                       <Text style={styles.goalName}>{goal.title || goal.name}</Text>
@@ -339,8 +339,23 @@ export default function GoalsScreen({ navigation }) {
                   </View>
                   <Text style={styles.recommendationText}>{getGoalRecommendationText(goal, t)}</Text>
                   <View style={styles.goalActions}>
-                    <Pressable style={styles.secondaryButton} onPress={() => openContribution(goal)}>
+                    <Pressable
+                      style={styles.secondaryButton}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        openContribution(goal);
+                      }}
+                    >
                       <Text style={styles.secondaryButtonText}>{t('goals.addMoney')}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.deleteButton}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        onDelete(goal);
+                      }}
+                    >
+                      <Text style={styles.deleteButtonText}>{t('goals.deleteGoal')}</Text>
                     </Pressable>
                   </View>
                   {goal.milestone === 'halfway' ? (
@@ -718,6 +733,21 @@ const styles = StyleSheet.create({
   goalActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    gap: spacing.sm,
+    flexWrap: 'wrap',
+  },
+  deleteButton: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  deleteButtonText: {
+    color: colors.danger,
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
   },
   celebrationText: {
     color: colors.success,

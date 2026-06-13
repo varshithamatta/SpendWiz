@@ -12,7 +12,6 @@ export default function ProfileScreen({ navigation }) {
   const { t, setLanguage } = useLanguage();
 
   const actions = [
-    { id: 'goals', label: t('profile.goalsManagement'), icon: 'flag-outline' },
     { id: 'security', label: t('profile.security'), icon: 'shield-checkmark-outline' },
     { id: 'privacy', label: t('profile.privacy'), icon: 'lock-closed-outline' },
     { id: 'settings', label: t('profile.language'), icon: 'language-outline' },
@@ -20,11 +19,6 @@ export default function ProfileScreen({ navigation }) {
   ];
 
   const onAction = async (id) => {
-    if (id === 'goals') {
-      navigation.navigate('Goals');
-      return;
-    }
-
     if (id === 'security') {
       navigation.navigate('Security');
       return;

@@ -44,7 +44,6 @@ function ProfileStackScreen() {
       <ProfileStack.Screen name="ProfileMain" component={ProfileScreen} />
       <ProfileStack.Screen name="EditProfile" component={EditProfileScreen} />
       <ProfileStack.Screen name="Security" component={SecurityScreen} />
-      <ProfileStack.Screen name="Goals" component={GoalsScreen} />
     </ProfileStack.Navigator>
   );
 }
@@ -83,6 +82,7 @@ function MainTabs({ navigation }) {
             const iconMap = {
               Dashboard: focused ? 'home' : 'home-outline',
               Categories: focused ? 'pricetags' : 'pricetags-outline',
+              Goals: focused ? 'flag' : 'flag-outline',
               Analysis: focused ? 'bar-chart' : 'bar-chart-outline',
             };
             return <Ionicons name={iconMap[route.name]} size={18} color={color} />;
@@ -94,6 +94,7 @@ function MainTabs({ navigation }) {
       >
         <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ tabBarLabel: t('tabs.home') }} />
         <Tab.Screen name="Categories" component={CategoriesScreen} options={{ tabBarLabel: t('tabs.budgets') }} />
+        <Tab.Screen name="Goals" component={GoalsScreen} options={{ tabBarLabel: 'Goals' }} />
         <Tab.Screen name="Analysis" component={ReportsScreen} options={{ tabBarLabel: t('tabs.analysis') }} />
       </Tab.Navigator>
       {activeTab === 'Dashboard' ? (
@@ -181,7 +182,6 @@ export default function AppNavigator() {
                 component={CategoryTransactionsScreen}
                 options={{ headerShown: false }}
               />
-              <Stack.Screen name="Goals" component={GoalsScreen} options={{ headerShown: false }} />
               <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
               <Stack.Screen name="MonthlyOverview" component={MonthlyOverviewScreen} options={{ headerShown: false }} />
               <Stack.Screen name="Profile" component={ProfileStackScreen} options={{ headerShown: false }} />
